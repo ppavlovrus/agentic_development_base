@@ -46,10 +46,16 @@ vendored in:
 git clone --depth 1 https://github.com/microsoft/postgres-skills ~/agent-skills/postgres-skills
 ln -s ~/agent-skills/postgres-skills/plugin/skills/postgresql-best-practices \
       ~/.zcode/skills/postgresql-best-practices
+
+# rust-skills (leonardomso/rust-skills, MIT) — 268 curated language rules
+git clone --depth 1 https://github.com/leonardomso/rust-skills ~/agent-skills/rust-skills
+ln -s ~/agent-skills/rust-skills ~/.zcode/skills/rust-skills
 ```
 
-Cross-linked from `skills/rust-development/reference.md` (#sqlx) and the
-template's `skills/sql-and-migrations.md`.
+Cross-linked from `skills/rust-development/reference.md` (#sqlx →
+postgresql-best-practices, header → rust-skills) and the template's
+`skills/sql-and-migrations.md`. `rust-development` stays the single entry
+point; the external skills own the depth.
 
 ## Start a new service project
 

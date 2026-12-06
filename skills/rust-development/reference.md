@@ -4,6 +4,12 @@ Deep-dive companion to [SKILL.md](SKILL.md). Anchors: workspace · ownership ·
 traits · tokio · sqlx · lapin · redis · tracing · testing · tooling ·
 debugging.
 
+> Deep language rules (unsafe, macros, const generics, numerics, API design,
+> naming, docs) → load the `/rust-skills` skill (leonardomso/rust-skills,
+> MIT; see the harness README for installation): a curated, compile-checked
+> corpus of 268 rules. This reference covers our workflow and stack; defer
+> language-depth questions to that corpus.
+
 ## Workspace {#workspace}
 
 ### Layout ladder
