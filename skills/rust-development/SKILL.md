@@ -70,6 +70,17 @@ Pin the toolchain (`rust-toolchain.toml`), use edition 2024, commit
 
 **For workspace layout details and feature-flag pitfalls**, see [reference.md](reference.md#workspace)
 
+### Enforcement hooks (project template)
+
+Projects created from `agentic_development_base/templates/rust-service` ship
+a hard enforcement layer: a PreToolUse agent hook, a git hook and CI check
+commit format (Conventional Commits, one `-m`), push safety (no `--force`,
+no direct pushes to `main`) and content rules on added lines (no secrets,
+`dbg!`, or `println!` in library code). If a hook denies your action, read
+the reason — it always says what to do instead — and fix the action. Do not
+bypass hooks (`--no-verify`, changing `core.hooksPath`): the bypasses are
+denied too, and CI catches the rest.
+
 ---
 
 ## Async Programming (tokio)
@@ -481,3 +492,4 @@ Before committing code, verify:
 - [ ] Concurrent state changes use compare-and-set (or equivalent guard)
 - [ ] Service handles SIGTERM and drains work before exit
 - [ ] Doc comments on new public items; comments explain *why*, not *what*
+- [ ] Template projects: commit message passes the hooks (Conventional Commits, one `-m`); hook denials are fixed, never bypassed

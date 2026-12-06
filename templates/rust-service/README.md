@@ -12,7 +12,8 @@ then follow the Quickstart below.
 **Stack**: Rust (edition 2024) · axum · PostgreSQL + sqlx (compile-time checked
 queries) · Redis · RabbitMQ (lapin) · tokio · tracing. Clean Architecture as a
 5-crate cargo workspace where layer boundaries are compile errors, not
-conventions.
+conventions — plus an enforcement harness (agent hooks → git hook → CI) for
+the rules a compiler cannot check.
 
 ## Prerequisites
 
@@ -20,6 +21,7 @@ conventions.
 - Docker (with the daemon running)
 - [`just`](https://github.com/casey/just) — `cargo install just` or `brew install just`
 - [`sqlx-cli`](https://github.com/launchbadge/sqlx) — `cargo install sqlx-cli --no-default-features --features postgres,rustls`
+- Python 3.10+ anywhere in PATH (for the enforcement harness; the `tools/harness/gate` wrapper probes `python3.13`…`python3`)
 
 ## Quickstart
 
@@ -54,7 +56,24 @@ crates/app      use cases over domain traits
 crates/infra    sqlx / redis / lapin implementations, config, telemetry
 crates/server   axum HTTP API (binary)
 crates/worker   RabbitMQ consumers (binary; remove for single-task projects)
+tools/harness   enforcement gate: agent PreToolUse hook, git hook, content rules
 ```
+
+## Enforcement harness
+
+Rules a compiler cannot check are enforced in code on three levels
+(approach inspired by the agent-starter-kit guide): a **PreToolUse agent
+hook** (denies before the action runs, with a "Do this instead" hint), a
+**git hook** (`.githooks/commit-msg`, wired by `just setup` / `just hooks`),
+and **CI** (commit format + content rules on new lines for pull requests).
+
+Enforced today: Conventional Commits via exactly one `-m`; no `--no-verify`,
+no force push (`--force-with-lease` to your own branch is fine), no direct
+pushes to `main`/`master`, no `core.hooksPath` tampering; added lines must
+not contain private/AWS keys, `dbg!`, or `println!` in library code. Add your
+own rules in `tools/harness/rules.json` (+ a test). Self-check: `just
+harness-test`. The hook config ships for ZCode (`.zcode/config.json`),
+Claude Code (`.claude/settings.json`) and Codex (`.codex/hooks.json`).
 
 ## For agents and humans
 

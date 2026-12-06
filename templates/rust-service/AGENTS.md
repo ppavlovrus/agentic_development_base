@@ -12,6 +12,7 @@ crates/server    — HTTP API (axum), composition root; миграции при�
 crates/worker    — фоновые потребители RabbitMQ; composition root
 migrations/      — sqlx-миграции (только вперёд)
 .sqlx/           — offline-кэш compile-time SQL (коммитится!)
+tools/harness/   — жёсткий слой: гейт PreToolUse, git-хук, правила контента (см. ниже)
 skills/          — рецепты типовых задач (читай по необходимости, не всё сразу)
 docker-compose.yml, .env.example, justfile, .github/workflows/ci.yml
 ```
@@ -47,6 +48,16 @@ cargo test --workspace            # юнит, офлайн
 | SQL, миграции, `.sqlx` | `skills/sql-and-migrations.md` |
 | Тесты: unit / integration / fakes | `skills/testing.md` |
 
+## Жёсткий слой: правила, которые проверяет код
+
+Инструкции (этот файл, скиллы) модель может проигнорировать; правила ниже проверяются механически на трёх уровнях — **хук агента** (отказ до выполнения действия) → **git-хук** `.githooks/commit-msg` → **CI** (job `harness`). Хук отклонил действие — **исправь действие по тексту отказа, не обходи хук** (обходы `--no-verify` и смена `core.hooksPath` сами блокируются гейтом; итог всё равно ловит CI).
+
+- **Коммиты** — Conventional Commits, одна строка: `type(scope): описание`; типы: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert; `!` перед двоеточием = breaking change. Сообщение — ровно один `-m "..."` (heredoc, `-F`, второй `-m` отклоняются: текст должен быть виден проверкам).
+- **Push**: force push запрещён (`--force-with-lease` в свою ветку — можно); прямые push в `main`/`master` запрещены — только через PR.
+- **Контент добавляемых строк** (`tools/harness/rules.json`): приватные ключи и AWS-ключи — нигде; `dbg!` — нигде в `.rs`; `println!`/`eprintln!` — не в либовом коде крейтов (бинари `main.rs` могут). Проверяются **только новые строки** — легаси не мешает. `unwrap` здесь не дублируется: его ловит clippy.
+- **Самопроверка**: `just harness-test` ( unittest гейта). Новое правило = запись в `rules.json` (`id`, `applies`, `pattern`, `rule`, `fix`) + тест в `tools/harness/tests/`.
+- Гейт подключён для ZCode (`.zcode/config.json`), Claude Code (`.claude/settings.json`) и Codex (`.codex/hooks.json`); нуждается в Python ≥ 3.10 (wrapper `tools/harness/gate` сам находит интерпретатор).
+
 ## Соглашения
 
 - **Ошибки**: `thiserror` во всех библиотечных крейтах; `anyhow` — только в `main()` бинарей. `unwrap()` в либах запрещён (`clippy::unwrap_used = warn`, в CI `-D warnings`); в тестах — можно (там `#![allow]` уже стоит).
@@ -57,7 +68,7 @@ cargo test --workspace            # юнит, офлайн
 - **SQL** — только compile-time макросы `sqlx::query!` / `query_as!` (offline-кэш `.sqlx` коммитится).
 - **События** — JSON; routing key из `domain::events::routing_keys` он же имя очереди; новую очередь декларируй и в `RabbitEventPublisher::new`, и consumer получает её через `messaging::consumer_for`.
 - **Новые зависимости** — только при реальной необходимости; версию фиксируй в `[workspace.dependencies]` корня.
-- Комментарии в коде и commit messages — на английском, императив.
+- Комментарии в коде — на английском, императив; commit messages — Conventional Commits (см. «Жёсткий слой»).
 - Осознанные упрощения помечай в коде комментарием `shortcut: <ограничение>, <когда наращивать>`.
 
 ## Известные упрощения (не чини молча — обсуди с владельцем)
@@ -69,4 +80,4 @@ cargo test --workspace            # юнит, офлайн
 
 ## Команды
 
-`just` (список) · `just setup` · `just check` · `just test` · `just test-int` · `just run` · `just run-worker` · `just migrate` · `just sqlx-prepare` · `just down`
+`just` (список) · `just setup` · `just check` · `just test` · `just test-int` · `just harness-test` · `just hooks` · `just run` · `just run-worker` · `just migrate` · `just sqlx-prepare` · `just down`

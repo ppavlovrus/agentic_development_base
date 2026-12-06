@@ -16,7 +16,9 @@ Two components:
 - **`templates/rust-service/`** — a working, fully tested service template
   (axum + PostgreSQL/sqlx + Redis + RabbitMQ, 5-crate clean-architecture
   workspace, compile-time checked SQL, testcontainers integration tests,
-  CI). Copy it to start a new service project in minutes.
+  CI) **with an enforcement harness** (PreToolUse agent hook → git hook →
+  CI: conventional commits, push safety, content rules on new lines).
+  Copy it to start a new service project in minutes.
 
 ## Install the skill
 
