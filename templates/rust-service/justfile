@@ -1,11 +1,22 @@
 # Canonical tasks. `just` with no arguments lists them all.
-default: --list
+default:
+    @just --list
 
-# One-time bootstrap: .env, infrastructure containers, database schema
+# One-time bootstrap: .env, infrastructure containers, database schema, git hooks
 setup:
     @[ -f .env ] || cp .env.example .env
     docker compose up -d --wait
     sqlx migrate run
+    @just hooks
+
+# Point git at the checked-in hooks (commit message validation)
+hooks:
+    chmod +x .githooks/commit-msg
+    git config core.hooksPath .githooks
+
+# Enforcement harness self-tests (commit rules, content rules, gate)
+harness-test:
+    @./tools/harness/gate --selftest
 
 # Start infrastructure and wait until healthy
 up:

@@ -1,0 +1,34 @@
+{
+  "excludes": ["tools/harness/**", "target/**", "migrations/**"],
+  "rules": [
+    {
+      "id": "secrets.private-key",
+      "applies": ["**/*"],
+      "pattern": "-----BEGIN [A-Z ]*PRIVATE KEY-----",
+      "rule": "A private key must not live in the repository",
+      "fix": "put the key into a secret manager or an environment variable and read it from there"
+    },
+    {
+      "id": "secrets.aws-access-key",
+      "applies": ["**/*"],
+      "pattern": "\\bAKIA[0-9A-Z]{16}\\b",
+      "rule": "An AWS access key must not live in the repository",
+      "fix": "read the key from an environment variable, revoke the leaked one and issue a new one"
+    },
+    {
+      "id": "rust.no-dbg",
+      "applies": ["**/*.rs"],
+      "pattern": "\\bdbg!\\(",
+      "rule": "dbg! debug output does not belong in committed code",
+      "fix": "remove it or use tracing::debug! with structured fields"
+    },
+    {
+      "id": "rust.no-println-in-libs",
+      "applies": ["crates/*/src/**/*.rs"],
+      "excludes": ["crates/*/src/main.rs", "crates/*/src/bin/**", "**/tests/**"],
+      "pattern": "\\b(println|eprintln)!\\(",
+      "rule": "println!/eprintln! do not belong in library code",
+      "fix": "use tracing (info!/warn!/error!) so logs are structured; binaries may print in main.rs"
+    }
+  ]
+}

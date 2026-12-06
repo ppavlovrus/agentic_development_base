@@ -19,8 +19,12 @@ rustc-ice-*.txt
 # Local environment (template: .env.example is committed, .env is not)
 .env
 
-# ZCode session artifacts
-.zcode/
+# ZCode session artifacts (repo root only; templates ship their own .zcode/config.json)
+/.zcode/
+
+# Python (enforcement harness)
+__pycache__/
+*.pyc
 
 # RustRover
 #  JetBrains specific template is maintained in a separate JetBrains.gitignore that can
