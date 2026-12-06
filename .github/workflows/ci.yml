@@ -17,6 +17,25 @@ defaults:
     working-directory: templates/rust-service
 
 jobs:
+  harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Range checks need full history to diff against origin/main.
+          fetch-depth: 0
+
+      - name: Harness unit tests
+        run: python3 -m unittest discover -s tools/harness/tests
+
+      - name: Commit format (pull requests)
+        if: github.event_name == 'pull_request'
+        run: python3 tools/harness/commit_message.py --range "origin/${{ github.base_ref }}...HEAD"
+
+      - name: Content rules on new lines (pull requests)
+        if: github.event_name == 'pull_request'
+        run: python3 tools/harness/rules_check.py --base "origin/${{ github.base_ref }}"
+
   check:
     runs-on: ubuntu-latest
     services:
