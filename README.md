@@ -75,7 +75,9 @@ that contract applies inside every project created from the template.
 ```
 skills/rust-development/   universal Rust skill (SKILL.md + reference.md)
 templates/rust-service/    service template (see its own AGENTS.md)
-.github/workflows/ci.yml   CI for the template (working-directory based)
+.github/workflows/ci.yml   CI for this repo's copy of the template
+templates/rust-service/.github/workflows/ci.yml   ships with the template:
+                           lands at the new project's root on `cp -r`
 ```
 
 ## License

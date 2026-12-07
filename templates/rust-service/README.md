@@ -65,15 +65,24 @@ Rules a compiler cannot check are enforced in code on three levels
 (approach inspired by the agent-starter-kit guide): a **PreToolUse agent
 hook** (denies before the action runs, with a "Do this instead" hint), a
 **git hook** (`.githooks/commit-msg`, wired by `just setup` / `just hooks`),
-and **CI** (commit format + content rules on new lines for pull requests).
+and **CI** (`.github/workflows/ci.yml` ships with this template and lands at
+your new project's repo root: commit format + content rules on new lines for
+pull requests).
 
-Enforced today: Conventional Commits via exactly one `-m`; no `--no-verify`,
-no force push (`--force-with-lease` to your own branch is fine), no direct
-pushes to `main`/`master`, no `core.hooksPath` tampering; added lines must
-not contain private/AWS keys, `dbg!`, or `println!` in library code. Add your
-own rules in `tools/harness/rules.json` (+ a test). Self-check: `just
-harness-test`. The hook config ships for ZCode (`.zcode/config.json`),
-Claude Code (`.claude/settings.json`) and Codex (`.codex/hooks.json`).
+Enforced today: Conventional Commits with `-m` (a second `-m` may carry the
+body); no `--no-verify`, no force push (`--force-with-lease` to your own
+branch is fine), no direct pushes to `main`/`master`, no ambiguous push
+destinations (`--all`, multi-branch `push.default`), no `core.hooksPath`
+tampering; added lines must not contain private/AWS keys, `dbg!`, or
+`println!` in library code. Add your own rules in
+`tools/harness/rules.json` (+ a test). Self-check: `just harness-test`. The
+hook config ships for ZCode (`.zcode/config.json`), Claude Code
+(`.claude/settings.json`) and Codex (`.codex/hooks.json`).
+
+The gate is a seatbelt, not a security boundary: it parses the command line
+heuristically and cannot see indirect execution (scripts, aliases, shells
+spawned by builds). Authoritative protection — protected branches,
+force-push policy, required checks — belongs to the git server.
 
 ## For agents and humans
 

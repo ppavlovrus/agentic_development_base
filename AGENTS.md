@@ -9,7 +9,8 @@
 |---|---|---|
 | `skills/rust-development/` | Универсальный скилл Rust-разработки (SKILL.md + reference.md). Ставится symlink'ом в каталог скиллов агента (`~/.zcode/skills/`, `~/.claude/skills/`, ...) | Агент на любой Rust-задаче |
 | `templates/rust-service/` | Рабочий шаблон сервиса (axum + PostgreSQL + Redis + RabbitMQ) + жёсткий слой (гейт-хуки, git-хук, CI). Копируется целиком под новый проект | Старт сервисного проекта |
-| `.github/workflows/ci.yml` | CI шаблона (working-directory `templates/rust-service`) | Проверка шаблона в этом репо |
+| `.github/workflows/ci.yml` | CI этого репо для шаблона (working-directory `templates/rust-service`) | Проверка шаблона в этом репо |
+| `templates/rust-service/.github/workflows/ci.yml` | CI, уезжающий с шаблоном: в новом проекте оказывается в корне и работает как есть | Жёсткий слой в проектах из шаблона |
 
 ## Правила работы с этим репо
 
