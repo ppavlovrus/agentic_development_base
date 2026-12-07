@@ -22,7 +22,9 @@ Start small; escalate only when it hurts:
    `src/bin/*.rs` (composition roots) when 2 binaries share logic.
 3. **Cargo workspace** — several `[[bin]]`s with distinct deps/teams/release
    cadence, or when you want *compiler-enforced* layer boundaries (a `domain`
-   crate that cannot depend on `sqlx` even if an agent tries).
+   crate that cannot depend on `sqlx` even if an agent tries — holds while
+   the manifests stay as written; a manifest edit needs review, and a
+   `cargo metadata` assertion in CI can guard the boundary mechanically).
 
 ### Workspace skeleton
 

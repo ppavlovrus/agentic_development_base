@@ -42,13 +42,17 @@ in one sentence and attack that.
 Rust ecosystem crates break APIs across minor-looking version bumps. Before
 using any crate you haven't verified **this session**:
 
-```bash
-cargo search <crate>          # current version from crates.io
-```
+1. **Already a dependency?** `Cargo.toml`/`Cargo.lock` decide the version —
+   `cargo search` shows the *registry's* latest, not the one this project
+   resolves to. Verify signatures against the docs **of the pinned version**
+   (Context7 MCP: resolve library id → query docs with the version; 1–3
+   narrow queries per topic).
+2. **New dependency?** `cargo search <crate>` for the current version, then
+   docs for that version; prefer `cargo add <crate> --features ...` over
+   hand-writing versions.
+3. Still unsure — a minimal `cargo check` snippet beats memory.
 
-Then verify signatures against live docs (Context7 MCP: resolve library id →
-query docs; 1–3 narrow queries per topic). Real breakage caught in practice
-on this stack:
+Real breakage caught in practice on this stack:
 
 - `lapin` 2 → 4: string args need `.into()` (`ShortString`), `Delivery` moved to `lapin::message::Delivery`, `with_persistent` → `with_delivery_mode`
 - `sqlx` 0.7 → 0.9: runtime features split (`runtime-tokio` + `tls-rustls`), macros behind the `macros` feature
@@ -323,8 +327,9 @@ for (from, to, allowed) in [(Todo, Doing, true), (Doing, Done, true), (Todo, Don
 }
 ```
 
-**Async tests** — `#[tokio::test]` (single-task runtime is enough for most;
-`#[tokio::test(flavor = "multi_thread")]` only when spawning blockers).
+**Async tests** — `#[tokio::test]` (single-threaded runtime is enough for
+most; `spawn_blocking` runs fine on it too — `flavor = "multi_thread"` only
+when the test genuinely needs concurrent worker threads).
 
 **Fakes over mocking frameworks** — hand-written in-memory implementations of
 your own traits (kept in a shared `fakes` module). Mock only external
