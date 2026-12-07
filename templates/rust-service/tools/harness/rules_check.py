@@ -5,6 +5,59 @@ import sys
 
 from rules_engine import load_rules, violations
 
+_ESCAPES = {"a": "\a", "b": "\b", "t": "\t", "n": "\n", "v": "\v", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
+
+
+def _unquote(path: str) -> str:
+    """Undo git's C-style path quoting (``"\\320\\261.rs"``, escaped spaces)."""
+    if not (path.startswith('"') and path.endswith('"') and len(path) >= 2):
+        return path
+    body, out, index = path[1:-1], bytearray(), 0
+    while index < len(body):
+        char = body[index]
+        if char == "\\" and index + 1 < len(body):
+            nxt = body[index + 1]
+            if nxt in _ESCAPES:
+                out += _ESCAPES[nxt].encode("utf-8")
+                index += 2
+                continue
+            octal = body[index + 1 : index + 4]
+            if len(octal) == 3 and all(digit in "01234567" for digit in octal):
+                out.append(int(octal, 8))
+                index += 4
+                continue
+        out += char.encode("utf-8")
+        index += 1
+    return out.decode("utf-8", errors="replace")
+
+
+def parse_diff(output: str) -> dict[str, list[str]]:
+    """Map of path -> added lines parsed from ``git diff`` text.
+
+    Added content is collected only inside hunks, so an added line that looks
+    like a header (content starting with ``++``) is kept, and quoted paths
+    (non-ASCII, spaces) are unquoted.
+    """
+    changes: dict[str, list[str]] = {}
+    current: str | None = None
+    in_hunk = False
+    for line in output.splitlines():
+        if line.startswith("diff --git "):
+            current, in_hunk = None, False
+        elif in_hunk and current is not None and line.startswith("+"):
+            changes[current].append(line[1:])
+        elif line.startswith("+++ "):
+            named = _unquote(line[4:])
+            if named.startswith("b/"):
+                named = named[2:]
+            if named != "/dev/null":
+                current = named
+                changes.setdefault(current, [])
+            in_hunk = False
+        elif line.startswith("@@"):
+            in_hunk = True
+    return changes
+
 
 def added_lines_since(base: str) -> dict[str, list[str]]:
     """Map of path -> added lines for added/modified/renamed files since ``base``."""
@@ -15,6 +68,10 @@ def added_lines_since(base: str) -> dict[str, list[str]]:
             "--unified=0",
             "--no-color",
             "--no-ext-diff",
+            # A pure rename carries no +lines; --no-renames turns it into
+            # delete+add so the file's full content is checked under its new
+            # path (path-dependent rules must not be bypassed by renames).
+            "--no-renames",
             "--diff-filter=AMR",
             f"{base}...HEAD",
         ],
@@ -23,15 +80,7 @@ def added_lines_since(base: str) -> dict[str, list[str]]:
         text=True,
         encoding="utf-8",
     ).stdout
-    changes: dict[str, list[str]] = {}
-    current: str | None = None
-    for line in output.splitlines():
-        if line.startswith("+++ b/"):
-            current = line[6:]
-            changes.setdefault(current, [])
-        elif current and line.startswith("+") and not line.startswith("+++"):
-            changes[current].append(line[1:])
-    return changes
+    return parse_diff(output)
 
 
 def main(argv: list[str]) -> int:

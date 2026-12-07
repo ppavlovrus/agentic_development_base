@@ -9,7 +9,9 @@ ApplyPatch regardless of how the host names the tool:
   incremental edit;
 * an input whose ``command``/``input`` looks like an apply_patch payload is
   parsed per-file from the patch markers;
-* anything else is an unknown format — out of scope, allowed through.
+* anything else is an unknown format. For the tools this harness claims to
+  check that means denial (fail closed: an unreadable payload is an
+  unchecked write, not a clean one); tools out of scope pass through.
 """
 
 from pathlib import Path
@@ -18,6 +20,14 @@ from rules_engine import PROJECT_ROOT, added_lines, default_rules, relative_path
 
 _PATCH_MARKERS = ("*** Add File: ", "*** Update File: ", "*** Move to: ")
 _PATCH_END = ("*** Delete File: ", "*** End Patch")
+_COVERED_TOOLS = {"Write", "Edit", "MultiEdit", "ApplyPatch", "apply_patch"}
+
+UNSUPPORTED_PAYLOAD_HINT = (
+    "write.unsupported-payload: the harness could not read this write payload, so it cannot "
+    "check the lines about to be added. Do this instead: use the tool's standard fields — "
+    "file_path + content for a full write, old_string/new_string (or edits) for an edit, "
+    "or a proper apply_patch payload."
+)
 
 
 def _looks_like_patch(text: str) -> bool:
@@ -50,10 +60,12 @@ def _file_changes(tool_input: dict, cwd: str) -> dict[Path, list[str]] | None:
         if isinstance(tool_input.get("content"), str):
             before = path.read_text(encoding="utf-8-sig", errors="replace") if path.is_file() else ""
             return {path: added_lines(before, tool_input["content"])}
+        if not any(key in tool_input for key in ("old_string", "new_string", "edits")):
+            return None
         edits = tool_input.get("edits") if isinstance(tool_input.get("edits"), list) else [tool_input]
         lines: list[str] = []
         for edit in edits:
-            if not isinstance(edit, dict):
+            if not isinstance(edit, dict) or not ({"old_string", "new_string"} & edit.keys()):
                 return None
             lines.extend(added_lines(str(edit.get("old_string", "")), str(edit.get("new_string", ""))))
         return {path: lines}
@@ -66,18 +78,19 @@ def _file_changes(tool_input: dict, cwd: str) -> dict[Path, list[str]] | None:
     return None
 
 
-def write_problems(tool: str, tool_input: dict, cwd: str) -> list[str]:
+def write_problems(tool: str, tool_input: dict, cwd: str, root: Path = PROJECT_ROOT) -> list[str]:
     """Check the added lines of one write action against the rule registry.
 
-    Unknown input formats are out of enforcement scope and pass through.
+    An unreadable payload from a tool this harness covers is denied (fail
+    closed); tools outside the covered set pass through.
     """
     changes = _file_changes(tool_input, cwd)
     if changes is None:
-        return []
+        return [UNSUPPORTED_PAYLOAD_HINT] if tool in _COVERED_TOOLS else []
     rules = list(default_rules())
     found: list[str] = []
     for path, lines in changes.items():
-        name = relative_path(path, PROJECT_ROOT)
+        name = relative_path(path, root)
         if name is not None:
             found.extend(violations(rules, name, lines))
     return found

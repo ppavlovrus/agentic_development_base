@@ -1,8 +1,8 @@
 """Conventional Commits validation: git-hook mode and ``--range`` mode for CI.
 
-The rule is stricter than the spec: the message is exactly one line of
-``type(scope): description``. Messages Git itself generates (merge commits,
-fixups, reverts) are always accepted.
+The subject is exactly one line of ``type(scope): description``; an optional
+body after a blank line is allowed, wrapped at 72 characters. Messages Git
+itself generates (merge commits, fixups, reverts) are always accepted.
 """
 
 import re
@@ -15,18 +15,21 @@ SUBJECT = re.compile(r"(?:%s)(?:\([^()\r\n]+\))?!?: \S[^\r\n]*" % "|".join(TYPES
 GENERATED = re.compile(r'(?:Merge .+|(?:fixup!|squash!|amend!) .+|Revert ".+")')
 COMMIT_RULE = (
     "Commit message: one line 'type(scope): description' or 'type: description' "
-    "('!' before the colon marks a breaking change). Types: " + ", ".join(TYPES) + ". "
+    "('!' before the colon marks a breaking change); an optional body after a "
+    "blank line is allowed, wrapped at 72. Types: " + ", ".join(TYPES) + ". "
     'Example: git commit -m "fix(api): return 429 when the limit is exceeded".'
 )
 
 
 def is_valid_subject(message: str) -> bool:
-    """True for a single-line conventional subject or a Git-generated message."""
+    """True for a conventional subject (Git-generated allowed) with an optional
+    body whose lines stay within 72 characters."""
     text = message.rstrip("\r\n")
-    if len(text.splitlines()) == 1 and SUBJECT.fullmatch(text):
-        return True
     first_line = text.split("\n", 1)[0].rstrip("\r")
-    return GENERATED.fullmatch(first_line) is not None
+    if not (SUBJECT.fullmatch(first_line) or GENERATED.fullmatch(first_line)):
+        return False
+    body = text.split("\n", 1)[1] if "\n" in text else ""
+    return all(line == "" or len(line) <= 72 for line in body.split("\n"))
 
 
 def message_from_file(path: str) -> str:

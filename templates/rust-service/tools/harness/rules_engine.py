@@ -32,7 +32,10 @@ def load_rules(path: Path | None = None) -> list[dict]:
             raise ValueError(f"rule {entry.get('id', '?')}: missing fields {sorted(missing)}")
         rule = {**entry, "regex": re.compile(entry["pattern"])}
         rule.setdefault("excludes", [])
+        rule.setdefault("excerpt", True)
         rules.append(rule)
+    # Backwards compatibility: a registry may still carry a global excludes
+    # level; it is merged into every rule.
     for pattern in data.get("excludes", []):
         for rule in rules:
             if pattern not in rule["excludes"]:
@@ -75,20 +78,24 @@ def violations(rules: list[dict], path: str, lines: list[str]) -> list[str]:
     """Check added lines against the applicable rules.
 
     Returns one denial text per violated rule; every text says what to do
-    instead, so an agent can fix its action on the first retry.
+    instead, so an agent can fix its action on the first retry. Rules with
+    ``"excerpt": false`` (secrets) never quote the matched line — repeating
+    the secret into stderr or CI logs would republish it.
     """
     found: list[str] = []
     for rule in rules:
         if not rule_applies(rule, path):
             continue
-        for line in lines:
+        for number, line in enumerate(lines, start=1):
             if rule["regex"].search(line):
-                excerpt = line.strip()
-                if len(excerpt) > 80:
-                    excerpt = excerpt[:77] + "..."
+                location = f"File {path}, added line {number}"
+                if rule.get("excerpt", True):
+                    excerpt = line.strip()
+                    if len(excerpt) > 80:
+                        excerpt = excerpt[:77] + "..."
+                    location += f": «{excerpt}»"
                 found.append(
-                    f"{rule['id']}: {rule['rule']}. Do this instead: {rule['fix']}. "
-                    f"File {path}: «{excerpt}»"
+                    f"{rule['id']}: {rule['rule']}. Do this instead: {rule['fix']}. {location}"
                 )
                 break
     return found
