@@ -1,35 +1,36 @@
-# AGENTS.md — контракт репозитория-харнесса
+# AGENTS.md — the harness repository contract
 
-Это база агентной разработки на Rust: универсальный скилл + шаблон сервиса.
-Сам репо — НЕ проект: здесь ничего не собирается и не деплоится.
+This is the agent-development base for Rust: a universal skill plus a service
+template. The repository itself is NOT a project: nothing here is built or
+deployed.
 
-## Карта
+## Map
 
-| Путь | Что это | Для кого |
+| Path | What it is | For whom |
 |---|---|---|
-| `skills/rust-development/` | Универсальный скилл Rust-разработки (SKILL.md + reference.md). Ставится symlink'ом в каталог скиллов агента (`~/.zcode/skills/`, `~/.claude/skills/`, ...) | Агент на любой Rust-задаче |
-| `templates/rust-service/` | Рабочий шаблон сервиса (axum + PostgreSQL + Redis + RabbitMQ) + жёсткий слой (гейт-хуки, git-хук, CI). Копируется целиком под новый проект | Старт сервисного проекта |
-| `.github/workflows/ci.yml` | CI этого репо для шаблона (working-directory `templates/rust-service`) | Проверка шаблона в этом репо |
-| `templates/rust-service/.github/workflows/ci.yml` | CI, уезжающий с шаблоном: в новом проекте оказывается в корне и работает как есть | Жёсткий слой в проектах из шаблона |
+| `skills/rust-development/` | The universal Rust development skill (SKILL.md + reference.md). Installed as a symlink into an agent's skills directory (`~/.zcode/skills/`, `~/.claude/skills/`, ...) | Any agent on a Rust task |
+| `templates/rust-service/` | A working service template (axum + PostgreSQL + Redis + RabbitMQ) + the hard layer (gate hooks, git hook, CI). Copied wholesale into a new project | Starting a service project |
+| `.github/workflows/ci.yml` | This repo's CI for the template (working-directory `templates/rust-service`) | Checking the template in this repo |
+| `templates/rust-service/.github/workflows/ci.yml` | The CI that travels with the template: lands at the new project's root and works as is | The hard layer in projects created from the template |
 
-## Правила работы с этим репо
+## Working with this repository
 
-- Правки скилла делаешь здесь и коммитишь; в каталоге скиллов агента лежит symlink, отдельной копии не существует.
-- Правки шаблона — внутри `templates/rust-service/`; после правок гоняй его гейт (`cd templates/rust-service && just check && just test-int`) — шаблон обязан быть всегда зелёным, это его главный инвариант.
-- Не смешивай зоны: универсальные правила — в скилле; правила конкретного сервисного проекта — в `templates/rust-service/AGENTS.md` (действует только внутри проектов, созданных из шаблона); одна строка-указатель на скилл — в глобальном AGENTS.md твоего агентского хаба (например, `~/.zcode/AGENTS.md`).
-- Язык: скилл — английский (конвенция скиллов), шаблонные контракты — русский/английский как сложилось в шаблоне.
-- Коммиты этого репо — Conventional Commits (одна строка `type(scope): описание`): их проверяет CI в PR (job `harness`), как и в проектах из шаблона.
+- Edit the skill here and commit it; the agent's skills directory holds a symlink — there is no separate copy.
+- Edit the template inside `templates/rust-service/`; after any change run its gate (`cd templates/rust-service && just check && just test-int`) — the template must stay green at all times, that is its main invariant.
+- Do not mix zones: universal rules live in the skill; the rules of a concrete service project live in `templates/rust-service/AGENTS.md` (they apply only inside projects created from the template); a single pointer line to the skill lives in the global AGENTS.md of your agent hub (e.g. `~/.zcode/AGENTS.md`).
+- Language: the skill and this root contract are English (public-repo convention); the template's own contracts stay as they evolved there (Russian/English).
+- Commits in this repo are Conventional Commits (a single line `type(scope): description`): CI checks them on PRs (job `harness`), the same as in projects created from the template.
 
-## Скиллы: когда отдельный, когда секция
+## Skills: a separate skill or a section
 
-Дефолт — один универсальный `rust-development`. Глубина нашего стека живёт в секциях `reference.md`; глубокие смежные темы — в сторонних скиллах с перекрёстной ссылкой (не вендорятся, установка — по README). Отдельный узкий скилл заводить только при выполнении хотя бы одного условия:
+The default is one universal `rust-development` skill. Our stack's depth lives in `reference.md` sections; deep adjacent topics live in third-party skills with a cross-link (never vendored; installation per README). Create a separate narrow skill only when at least one of these holds:
 
-- тема разрослась за ~150–200 строк и нужна в каждом Rust-проекте — выносим из `reference.md`, чтобы не жечь контекст;
-- технология нужна и вне Rust-стека — скилл переиспользуется другими агентскими хабами;
-- существует качественный сторонний скилл — ставим его по паттерну из README, своей копии не пишем.
+- the topic has grown past ~150–200 lines and is needed in every Rust project — carve it out of `reference.md` to save context;
+- the technology is needed outside the Rust stack too — other agent hubs will reuse the skill;
+- a quality third-party skill exists — install it following the README pattern; do not write your own copy.
 
-Технологии, которых ещё нет в живой практике (Kafka и т.п.), вперёд не добавляем: секция появляется с первым реальным проектом и пишется по фактической практике.
+Technologies with no live practice yet (Kafka etc.) are not added ahead of time: a section appears with the first real project and is written from actual practice.
 
-## Как начать проект из шаблона
+## Starting a project from the template
 
-`cp -r templates/rust-service <новый репо>` → далее по README шаблона (`just setup`). Внутри нового проекта действует его собственный AGENTS.md (переименовывать крейты и править под проект — норма).
+`cp -r templates/rust-service <new repo>` → then follow the template's README (`just setup`). Inside the new project its own AGENTS.md applies (renaming crates and adapting the project is the norm).
