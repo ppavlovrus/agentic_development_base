@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|apply_patch|Edit|Write|MultiEdit|exec_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$(git rev-parse --show-toplevel)/tools/harness/gate\"",
+            "commandWindows": "python (Join-Path (git rev-parse --show-toplevel) 'tools/harness/gate.py')",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

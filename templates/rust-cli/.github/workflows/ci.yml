@@ -1,0 +1,53 @@
+# CI for projects created from the rust-cli template: the enforcement
+# harness plus the usual Rust gate. No services — tests are offline.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Range checks need full history to diff against origin/main.
+          fetch-depth: 0
+
+      - name: Harness unit tests
+        run: python3 -m unittest discover -s tools/harness/tests
+
+      - name: Commit format (pull requests)
+        if: github.event_name == 'pull_request'
+        run: python3 tools/harness/commit_message.py --range "origin/${{ github.base_ref }}...HEAD"
+
+      - name: Content rules on new lines (pull requests)
+        if: github.event_name == 'pull_request'
+        run: python3 tools/harness/rules_check.py --base "origin/${{ github.base_ref }}"
+
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Shim-triggered toolchain installs skip components; install the
+      # pinned toolchain (from rust-toolchain.toml) with the default profile
+      # so rustfmt and clippy are present.
+      - name: Install pinned toolchain (rustfmt + clippy)
+        run: rustup toolchain install --profile default
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lints
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test

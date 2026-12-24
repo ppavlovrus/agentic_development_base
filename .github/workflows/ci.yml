@@ -93,3 +93,34 @@ jobs:
 
       - name: Release build
         run: cargo build --workspace --release
+
+  cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The repo-level defaults point at the service template; every
+      # step here overrides the working directory explicitly.
+      - name: Harness unit tests
+        working-directory: templates/rust-cli
+        run: python3 -m unittest discover -s tools/harness/tests
+
+      - name: Install pinned toolchain (rustfmt + clippy)
+        working-directory: templates/rust-cli
+        run: rustup toolchain install --profile default
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: templates/rust-cli
+
+      - name: Formatting
+        working-directory: templates/rust-cli
+        run: cargo fmt --all -- --check
+
+      - name: Lints
+        working-directory: templates/rust-cli
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests
+        working-directory: templates/rust-cli
+        run: cargo test

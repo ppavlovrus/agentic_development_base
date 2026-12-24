@@ -1,0 +1,22 @@
+[
+  {
+    "item_id": 1,
+    "title": "First synthetic item",
+    "updated_at": "2026-12-01T10:00:00Z",
+    "tags": ["demo", "fixture"],
+    "owner": "fixture_user"
+  },
+  {
+    "item_id": 2,
+    "title": "Second synthetic item",
+    "updated_at": "2026-12-02T11:30:00Z",
+    "tags": [],
+    "owner": "fixture_user"
+  },
+  {
+    "item_id": 3,
+    "title": "Третий элемент",
+    "updated_at": "2026-12-03T09:15:00Z",
+    "priority": 7
+  }
+]

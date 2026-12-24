@@ -6,19 +6,23 @@ The agent-development base for Rust: everything an AI agent needs to run
 Rust projects the way the Python stack works with skills and contracts —
 not a one-off scaffold, but a reusable harness.
 
-Two components:
+Three components:
 
 - **`skills/rust-development/`** — the universal Rust skill (installed into
   your agent's skills directory, loaded on every Rust task): agent workflow,
   crate/API verification, async, ownership, traits, error handling, testing,
   style gates — plus a deep `reference.md` (tokio, sqlx, lapin, redis,
-  tracing).
+  tracing, CLI patterns).
 - **`templates/rust-service/`** — a working, fully tested service template
   (axum + PostgreSQL/sqlx + Redis + RabbitMQ, 5-crate clean-architecture
   workspace, compile-time checked SQL, testcontainers integration tests,
   CI) **with an enforcement harness** (PreToolUse agent hook → git hook →
   CI: conventional commits, push safety, content rules on new lines).
   Copy it to start a new service project in minutes.
+- **`templates/rust-cli/`** — a working, fully tested CLI template (single
+  crate: clap subcommands, blocking `reqwest` with politeness invariants,
+  lossless wire models, atomic file store, offline mock-server tests) with
+  the same enforcement harness. Copy it to start a console tool in minutes.
 
 ## Install the skill
 
@@ -70,13 +74,26 @@ Details, conventions and task recipes live in
 [`templates/rust-service/AGENTS.md`](templates/rust-service/AGENTS.md) —
 that contract applies inside every project created from the template.
 
+## Start a new CLI project
+
+```bash
+cp -r ~/agentic-dev-base/templates/rust-cli ~/my-cli
+cd ~/my-cli
+just setup && just check
+```
+
+Details, conventions and the rename checklist live in
+[`templates/rust-cli/AGENTS.md`](templates/rust-cli/AGENTS.md) — that
+contract applies inside every project created from the template.
+
 ## Repo map
 
 ```
 skills/rust-development/   universal Rust skill (SKILL.md + reference.md)
 templates/rust-service/    service template (see its own AGENTS.md)
-.github/workflows/ci.yml   CI for this repo's copy of the template
-templates/rust-service/.github/workflows/ci.yml   ships with the template:
+templates/rust-cli/        CLI template (see its own AGENTS.md)
+.github/workflows/ci.yml   CI for this repo's copies of the templates
+templates/*/.github/workflows/ci.yml   ships with each template:
                            lands at the new project's root on `cp -r`
 ```
 

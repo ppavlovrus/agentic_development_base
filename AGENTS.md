@@ -1,8 +1,8 @@
 # AGENTS.md — the harness repository contract
 
-This is the agent-development base for Rust: a universal skill plus a service
-template. The repository itself is NOT a project: nothing here is built or
-deployed.
+This is the agent-development base for Rust: a universal skill plus two
+project templates (a service and a CLI). The repository itself is NOT a
+project: nothing here is built or deployed.
 
 ## Map
 
@@ -10,13 +10,14 @@ deployed.
 |---|---|---|
 | `skills/rust-development/` | The universal Rust development skill (SKILL.md + reference.md). Installed as a symlink into an agent's skills directory (`~/.zcode/skills/`, `~/.claude/skills/`, ...) | Any agent on a Rust task |
 | `templates/rust-service/` | A working service template (axum + PostgreSQL + Redis + RabbitMQ) + the hard layer (gate hooks, git hook, CI). Copied wholesale into a new project | Starting a service project |
-| `.github/workflows/ci.yml` | This repo's CI for the template (working-directory `templates/rust-service`) | Checking the template in this repo |
-| `templates/rust-service/.github/workflows/ci.yml` | The CI that travels with the template: lands at the new project's root and works as is | The hard layer in projects created from the template |
+| `templates/rust-cli/` | A working CLI template (single crate: clap, blocking reqwest, polite HTTP, mock-server tests) + the same hard layer. Copied wholesale into a new project | Starting a console-tool project |
+| `.github/workflows/ci.yml` | This repo's CI for the templates (working-directory `templates/rust-service`, job `cli` with explicit overrides) | Checking both templates in this repo |
+| `templates/*/.github/workflows/ci.yml` | The CI that travels with each template: lands at the new project's root and works as is | The hard layer in projects created from the templates |
 
 ## Working with this repository
 
 - Edit the skill here and commit it; the agent's skills directory holds a symlink — there is no separate copy.
-- Edit the template inside `templates/rust-service/`; after any change run its gate (`cd templates/rust-service && just check && just test-int`) — the template must stay green at all times, that is its main invariant.
+- Edit a template inside `templates/`; after any change run that template's gate (`cd templates/rust-service && just check && just test-int`, or `cd templates/rust-cli && just check`) — every template must stay green at all times, that is its main invariant.
 - Do not mix zones: universal rules live in the skill; the rules of a concrete service project live in `templates/rust-service/AGENTS.md` (they apply only inside projects created from the template); a single pointer line to the skill lives in the global AGENTS.md of your agent hub (e.g. `~/.zcode/AGENTS.md`).
 - Language: the skill and this root contract are English (public-repo convention); the template's own contracts stay as they evolved there (Russian/English).
 - Commits in this repo are Conventional Commits (a single line `type(scope): description`): CI checks them on PRs (job `harness`), the same as in projects created from the template.
@@ -31,6 +32,6 @@ The default is one universal `rust-development` skill. Our stack's depth lives i
 
 Technologies with no live practice yet (Kafka etc.) are not added ahead of time: a section appears with the first real project and is written from actual practice.
 
-## Starting a project from the template
+## Starting a project from a template
 
-`cp -r templates/rust-service <new repo>` → then follow the template's README (`just setup`). Inside the new project its own AGENTS.md applies (renaming crates and adapting the project is the norm).
+`cp -r templates/rust-service <new repo>` for an HTTP service, or `cp -r templates/rust-cli <new repo>` for a console tool → then follow the template's README (`just setup`). Inside the new project its own AGENTS.md applies (renaming crates and adapting the project is the norm).

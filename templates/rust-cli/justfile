@@ -1,0 +1,37 @@
+# Canonical tasks. `just` with no arguments lists them all.
+default:
+    @just --list
+
+# One-time bootstrap: .env from the example, git hooks
+setup:
+    @[ -f .env ] || cp .env.example .env
+    @just hooks
+
+# Point git at the checked-in hooks (commit message validation)
+hooks:
+    chmod +x .githooks/commit-msg
+    git config core.hooksPath .githooks
+
+# Enforcement harness self-tests (commit rules, content rules, gate)
+harness-test:
+    @./tools/harness/gate --selftest
+
+# Quality gate: formatting + lints + tests. Run before every commit.
+check:
+    cargo fmt --all -- --check
+    cargo clippy --all-targets -- -D warnings
+    cargo test
+
+# Tests only (offline: fixtures + temp dirs, no network)
+test:
+    cargo test
+
+lint:
+    cargo clippy --all-targets -- -D warnings
+
+fmt:
+    cargo fmt --all
+
+# Run a command, e.g. `just run items`
+run *args:
+    cargo run -- {{args}}

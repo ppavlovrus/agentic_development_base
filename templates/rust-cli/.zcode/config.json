@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "enabled": true,
+    "events": {
+      "PreToolUse": [
+        {
+          "matcher": "Bash|Write|Edit|MultiEdit|ApplyPatch",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "\"${ZCODE_PROJECT_DIR}/tools/harness/gate\"",
+              "timeout": 30
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
