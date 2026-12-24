@@ -1,8 +1,8 @@
 # Rust Development Reference
 
-Deep-dive companion to [SKILL.md](SKILL.md). Anchors: workspace · ownership ·
-traits · tokio · sqlx · lapin · redis · tracing · testing · tooling ·
-debugging.
+Deep-dive companion to [SKILL.md](SKILL.md). Anchors: workspace · cli ·
+ownership · traits · tokio · sqlx · lapin · redis · tracing · testing ·
+tooling · debugging.
 
 > Deep language rules (unsafe, macros, const generics, numerics, API design,
 > naming, docs) → load the `/rust-skills` skill (leonardomso/rust-skills,
@@ -67,6 +67,64 @@ Every member crate: `[lints] workspace = true` and
 - Edition 2024 is the current default for new projects (`let-else` chains,
   `if let` && chains, RPIT in traits stabilized in this era).
 - Commit `Cargo.lock` for applications/bins; libraries usually don't.
+
+---
+
+## Command-line apps {#cli}
+
+Built from live practice (heat-scanner, 2026-12); the executable shape
+ships as `templates/rust-cli`.
+
+### Layout
+
+Single crate: `src/main.rs` holds only the clap surface and dispatch;
+everything else is library modules (`lib.rs` + `pub mod`), so
+integration tests in `tests/` reach the real code. Printing lives in
+the command layer — the CLI edge, not the library.
+
+### Blocking by default
+
+A CLI that walks one API does not need tokio: `reqwest::blocking`
+(default-features = false, features = ["blocking", "json", "query",
+"rustls", "charset", "http2"]). Reach for async only when the tool is
+inherently concurrent. reqwest 0.13 gotchas, both verified the hard way:
+the `.query()` method is behind the `query` feature; the TLS feature is
+named `rustls`, not `rustls-tls`.
+
+### Shape
+
+- clap derive: `#[derive(Parser)] struct Cli` + a `Subcommand` enum;
+  constrain values with `clap::value_parser!(u32).range(1..=366)`.
+- `main() -> anyhow::Result<()>`: an `Err` prints `Error: ...` to stderr
+  and exits 1 — the CLI error contract for free.
+- Init `tracing` to **stderr** (`.with_writer(std::io::stderr)`) so logs
+  never interleave printed data on stdout; `RUST_LOG` via `EnvFilter`,
+  default `info`.
+- Config: real env vars win over an optional `.env` (a ~20-line parser
+  beats the dotenvy dependency). Keep it testable without the process
+  env: `Config::from_sources(file_vars, lookup)`.
+- Wire models: type only the fields the code reads, flatten the rest
+  into `extra: BTreeMap<String, Value>` — stored JSON stays lossless
+  when the API grows fields (a roundtrip test proves it).
+- Store: merge-by-id index, atomic writes (tmp + `fs::rename`),
+  fail-closed on a corrupt index — never a silent reset.
+
+### Politeness
+
+For small/community APIs: sequential requests with a global >=400 ms
+throttle, retries only on 5xx/429/network errors with a 1 s / 2 s
+backoff, 4xx never, one token refresh per 401, single-shot auth,
+honest User-Agent. The
+invariant lives in the template's AGENTS.md;
+`templates/rust-cli/tests/api.rs` verifies it offline against a
+hand-rolled `TcpListener` mock server — std only, no mock framework
+dependency.
+
+### Dates
+
+Wire time is RFC 3339 strings; parse only for display. The `time`
+crate: `OffsetDateTime::parse`/`format` need the `parsing` and
+`formatting` features — both are opt-in.
 
 ---
 

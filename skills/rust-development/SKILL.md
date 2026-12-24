@@ -68,6 +68,7 @@ first await, `lapin` picks its executor by feature. Prefer
 - **Single binary/library** — `cargo new`; keep `src/` flat until it hurts.
 - **Several binaries + shared core** — cargo workspace with thin `[workspace.dependencies]` (path deps for internal crates, shared versions for external).
 - **A service with HTTP + PostgreSQL/Redis/RabbitMQ** — don't scaffold by hand: copy `templates/rust-service` from the [agentic_development_base](https://github.com/ppavlovrus/agentic_development_base) repo (verified 5-crate template, compile-time checked SQL, testcontainers tests) and follow its own AGENTS.md.
+- **A CLI tool / console app** — copy `templates/rust-cli` from the same repo (single-crate, blocking HTTP client with politeness invariants, offline mock-server tests) and follow its own AGENTS.md.
 
 Pin the toolchain (`rust-toolchain.toml`), use edition 2024, commit
 `Cargo.lock` for applications.
@@ -76,11 +77,12 @@ Pin the toolchain (`rust-toolchain.toml`), use edition 2024, commit
 
 ### Enforcement hooks (project template)
 
-Projects created from `agentic_development_base/templates/rust-service` ship
-a hard enforcement layer: a PreToolUse agent hook, a git hook and CI check
-commit format (Conventional Commits, one `-m`), push safety (no `--force`,
-no direct pushes to `main`) and content rules on added lines (no secrets,
-`dbg!`, or `println!` in library code). If a hook denies your action, read
+Projects created from `agentic_development_base` templates (`rust-service`,
+`rust-cli`) ship a hard enforcement layer: a PreToolUse agent hook, a git
+hook and CI check commit format (Conventional Commits, one `-m`), push
+safety (no `--force`, no direct pushes to `main`) and content rules on
+added lines (no secrets, `dbg!`, or `println!` in library code — CLI
+templates keep `println!` allowed: a CLI prints its output legitimately). If a hook denies your action, read
 the reason — it always says what to do instead — and fix the action. Do not
 bypass hooks (`--no-verify`, changing `core.hooksPath`): the bypasses are
 denied too, and CI catches the rest.
@@ -98,7 +100,7 @@ denied too, and CI catches the rest.
 
 ❌ **Don't use async for:**
 - CPU-bound work (use rayon or plain threads)
-- Simple sequential scripts and CLI tools
+- Simple sequential scripts and CLI tools (see [reference.md#cli](reference.md#cli))
 - Code that doesn't involve I/O
 
 ### Essential Patterns
