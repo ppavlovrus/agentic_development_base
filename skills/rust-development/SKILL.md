@@ -28,9 +28,13 @@ use it as the source of truth:
 
 ```bash
 cargo check                  # fast type/borrow errors
-cargo clippy --workspace --all-targets -- -D warnings   # idioms enforced
+cargo clippy --workspace --all-targets --all-features -- -D warnings   # idioms enforced
 cargo test                   # behavior
+rustc --explain E0382        # the full story behind an error code
 ```
+
+`--all-features` is part of the gate: code behind a feature flag is not
+compiled until the feature is on, so a plain run never checks it.
 
 Fix the *cause* the compiler points at, not the symptom (don't `clone()` your
 way past a borrow error without understanding why it happened). Two failed
@@ -47,9 +51,9 @@ using any crate you haven't verified **this session**:
    resolves to. Verify signatures against the docs **of the pinned version**
    (Context7 MCP: resolve library id → query docs with the version; 1–3
    narrow queries per topic).
-2. **New dependency?** `cargo search <crate>` for the current version, then
-   docs for that version; prefer `cargo add <crate> --features ...` over
-   hand-writing versions.
+2. **New dependency?** `cargo search <crate>` for the current version, `cargo info
+   <crate>` for its MSRV, features and dependencies, then docs for that version;
+   prefer `cargo add <crate> --features ...` over hand-writing versions.
 3. Still unsure — a minimal `cargo check` snippet beats memory.
 
 Real breakage caught in practice on this stack:
@@ -86,6 +90,19 @@ templates keep `println!` allowed: a CLI prints its output legitimately). If a h
 the reason — it always says what to do instead — and fix the action. Do not
 bypass hooks (`--no-verify`, changing `core.hooksPath`): the bypasses are
 denied too, and CI catches the rest.
+
+### Companion skills (third-party)
+
+Depth beyond this skill lives in external skills — separate skills, loaded
+explicitly, installed by the harness's `install.sh`:
+
+- `/rust-skills` — 268 language rules (unsafe, macros, numerics, API design)
+- `/postgresql-best-practices` — SQL and schema depth
+- `/rust-review` — a prioritized review of Rust code or a diff (Must fix / Should fix / Consider)
+- `/rust-port` — porting C/C++/Python/Go/JS/TS to Rust, tests first
+
+If one is missing on the machine, run `install.sh` from the
+[agentic_development_base](https://github.com/ppavlovrus/agentic_development_base) repo (or ask the user to); do not substitute a copy of your own.
 
 ---
 
@@ -270,9 +287,9 @@ fn main() -> anyhow::Result<()> {
   `#[from]` at the layer boundary — inner code never sees `sqlx::Error`
 - Translate storage errors into domain terms (`UniqueViolation` → `Conflict`)
   at the repository implementation, not at call sites
-- `unwrap()`/`expect()` forbidden in library code (enforce with
-  `clippy::unwrap_used = "warn"` + CI `-D warnings`); `expect` with a reason
-  is acceptable in binaries for truly impossible states
+- `unwrap()` out of library code, `expect()` with a reason only in binaries for
+  truly impossible states (clippy enforces the first: `unwrap_used = "warn"` +
+  CI `-D warnings`; see the [lint table](reference.md#lints))
 - Log errors once, at the boundary that handles them — don't log-and-return
   the same error up the stack
 
@@ -372,16 +389,9 @@ mod task_service;              // modules: snake_case
 - `///` doc comments on every public item — examples in docs compile as tests
   (`cargo test` runs them); `//` only for the non-obvious *why*
 - Formatting: rustfmt defaults, no debate — `cargo fmt --all` in CI
-- Lints: centralize in the root manifest so every crate inherits:
-
-```toml
-[workspace.lints.rust]
-unsafe_code = "forbid"
-
-[workspace.lints.clippy]
-all = { level = "warn", priority = -1 }
-unwrap_used = "warn"
-```
+- Lints: centralize in the root manifest so every crate inherits; the table
+  both templates carry is in [reference.md](reference.md#lints). On a project
+  with its own `[lints]`, follow it and never swap it unasked
 
 ---
 
@@ -489,14 +499,15 @@ For deeper material, see [reference.md](reference.md):
 Before committing code, verify:
 
 - [ ] `cargo fmt --all -- --check` passes
-- [ ] `cargo clippy --workspace --all-targets -- -D warnings` passes
+- [ ] `cargo clippy --workspace --all-targets --all-features -- -D warnings` passes
 - [ ] `cargo test --workspace` green; scenarios planned before writing tests
-- [ ] Crate versions/APIs verified via `cargo search` + docs this session (not memory)
+- [ ] Crate versions/APIs verified via `cargo search` + `cargo info` + docs this session (not memory)
 - [ ] No `unwrap()`/blocking I/O in async or library code
 - [ ] Errors: `thiserror` types in libs, `#[from]` conversions at boundaries, mapped once at the edge
 - [ ] New types make invalid states unrepresentable (validated constructors)
 - [ ] Secrets handled as `SecretString`, never logged
 - [ ] Concurrent state changes use compare-and-set (or equivalent guard)
 - [ ] Service handles SIGTERM and drains work before exit
-- [ ] Doc comments on new public items; comments explain *why*, not *what*
+- [ ] Doc comments (and `# Errors` / `# Panics` where they apply) on new public items; comments explain *why*, not *what*
+- [ ] Lint suppressions are `#[expect(lint, reason = "...")]` on the narrowest item — no `#[allow]`
 - [ ] Template projects: commit message passes the hooks (Conventional Commits, one `-m`); hook denials are fixed, never bypassed

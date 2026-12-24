@@ -10,6 +10,10 @@ tooling · debugging.
 > corpus of 268 rules. This reference covers our workflow and stack; defer
 > language-depth questions to that corpus.
 
+> Reviewing Rust code or a diff → `/rust-review`; porting from C/C++/Python →
+> `/rust-port` (both from morganlinton/BeautifulRust, MIT; installed by the
+> harness's `install.sh`). They are separate skills, not sections of this file.
+
 ## Workspace {#workspace}
 
 ### Layout ladder
@@ -39,12 +43,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "migrate", "macros"] }
 domain = { path = "crates/domain" }
 
-[workspace.lints.rust]
-unsafe_code = "forbid"
-
-[workspace.lints.clippy]
-all = { level = "warn", priority = -1 }
-unwrap_used = "warn"
+# [workspace.lints.*]: the full table, see "Lint table" under Tooling
 ```
 
 Every member crate: `[lints] workspace = true` and
@@ -59,6 +58,8 @@ Every member crate: `[lints] workspace = true` and
   `runtime-tokio` or every await panics).
 - Optional integrations behind your own features:
   `otlp = ["dep:opentelemetry-otlp"]` keeps heavy deps out of default builds.
+- Gate with `--all-features`: code behind a feature is not compiled until the
+  feature is on, so a plain `cargo clippy` never checks it.
 
 ### Toolchain and editions
 
@@ -422,6 +423,65 @@ inputs); regular table tests for business rules. Don't property-test I/O.
 | `criterion` | statistically honest benchmarks in `benches/` |
 | `just` | task runner: setup/check/test-int/run as project entry points |
 | `sqlx-cli` | migrations + `prepare`/offline cache |
+
+### Lint table {#lints}
+
+The table both templates carry — from
+[BeautifulRust](https://github.com/morganlinton/BeautifulRust), plus
+`unsafe_code = "forbid"`. `[lints.*]` for a single crate; in a workspace
+`[workspace.lints.*]` at the root and `[lints] workspace = true` in each
+member. Keep the project's own table if it has one; never swap it unasked.
+
+```toml
+[lints.rust]
+unsafe_code = "forbid"
+unsafe_op_in_unsafe_fn = "warn"
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "allow"
+panic_in_result_fn = "warn"
+missing_panics_doc = "warn"
+missing_errors_doc = "warn"
+missing_assert_message = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"
+multiple_unsafe_ops_per_block = "warn"
+fn_params_excessive_bools = "warn"
+struct_excessive_bools = "warn"
+clone_on_ref_ptr = "warn"
+redundant_clone = "warn"
+rc_buffer = "warn"
+string_add = "warn"
+wildcard_imports = "warn"
+dbg_macro = "warn"
+todo = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+as_conversions = "warn"
+cast_possible_truncation = "warn"
+cast_sign_loss = "warn"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+module_inception = "allow"
+enum_glob_use = "allow"
+exhaustive_enums = "allow"
+```
+
+With `clippy.toml` next to the manifest: `max-fn-params-bools = 0`,
+`allow-unwrap-in-tests = true`, `allow-print-in-tests = true`. The templates'
+`Cargo.toml` carries the per-lint comments. A CLI keeps its `println!` under
+one crate-level `#![expect(clippy::print_stdout, reason = "...")]`; a crate you
+publish flips `exhaustive_enums` to `"warn"`. Suppress anything else with
+`#[expect(clippy::<lint>, reason = "...")]` on the narrowest item — `#[allow]`
+is itself a lint — and fix the cause where a fix is possible.
 
 Benchmarks:
 
