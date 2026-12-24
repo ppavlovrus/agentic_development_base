@@ -74,11 +74,12 @@ jobs:
       - name: Formatting
         run: cargo fmt --all -- --check
 
+      # `--all-features`: feature-gated code (infra/otlp) must compile too.
       - name: Lints
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - name: Unit tests
-        run: cargo test --workspace
+        run: cargo test --workspace --all-features
 
       - name: Apply migrations
         run: sqlx migrate run
@@ -89,7 +90,7 @@ jobs:
       # ubuntu-latest ships docker, so testcontainers can start real
       # PostgreSQL/Redis/RabbitMQ containers.
       - name: Integration tests
-        run: cargo test --workspace -- --ignored
+        run: cargo test --workspace --all-features -- --ignored
 
       - name: Release build
         run: cargo build --workspace --release

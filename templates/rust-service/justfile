@@ -31,21 +31,22 @@ logs:
     docker compose logs -f
 
 # Quality gate: formatting + lints + unit tests. Run before every commit.
+# `--all-features` keeps feature-gated code (infra/otlp) compiled.
 check:
     cargo fmt --all -- --check
-    cargo clippy --workspace --all-targets -- -D warnings
-    cargo test --workspace
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
+    cargo test --workspace --all-features
 
 # Unit tests only (offline, no docker needed)
 test:
-    cargo test --workspace
+    cargo test --workspace --all-features
 
 # Integration tests (requires docker; spins throwaway containers)
 test-int:
-    cargo test --workspace -- --ignored
+    cargo test --workspace --all-features -- --ignored
 
 lint:
-    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 fmt:
     cargo fmt --all

@@ -51,6 +51,7 @@ fn init_with_otlp(
     filter: EnvFilter,
 ) -> Result<(), TelemetryError> {
     use opentelemetry::trace::TracerProvider as _;
+    use opentelemetry_otlp::WithExportConfig;
     use opentelemetry_sdk::trace::SdkTracerProvider;
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;

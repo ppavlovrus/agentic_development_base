@@ -30,9 +30,11 @@ docker-compose.yml, .env.example, justfile, .github/workflows/ci.yml
 
 ```
 cargo fmt --all
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace            # юнит, офлайн
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features   # юнит, офлайн
 ```
+
+- `--all-features` обязательно: код за feature-флагами (`infra/otlp`) иначе не компилируется и не проверяется.
 
 - Трогал SQL или миграции → `just sqlx-prepare` и закоммить обновлённый `.sqlx/` (иначе CI падает на `cargo sqlx prepare --check`).
 - Трогал infra / интеграционные сценарии → `just test-int` (нужен запущенный docker).
