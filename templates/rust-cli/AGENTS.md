@@ -41,7 +41,10 @@ themselves are single-shot: failing auth is loud, not retried.
 
 ## Cycle before "done"
 
-`just check` = fmt + clippy `-D warnings` + tests. Tests are offline:
+`just check` = fmt + clippy `-D warnings` + tests. The lint table in
+`Cargo.toml` (from BeautifulRust) is the policy: fix the code, or suppress
+with `#[expect(clippy::..., reason = "...")]` on the narrowest item —
+`#[allow]` is itself a lint. Tests are offline:
 synthetic fixtures, temp dirs and a local mock server — no network. For
 API-touching changes the acceptance check is a live smoke against the
 real API with real credentials.

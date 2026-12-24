@@ -28,24 +28,49 @@ const PAGE_ITEMS: u32 = 100;
 /// Safety cap against a server bug that always returns full pages.
 const MAX_PAGES: usize = 100;
 
+/// Everything an API call can fail with: transport failures, non-2xx
+/// responses, exhausted authentication, and the pagination safety cap.
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
+    /// The request never got a usable HTTP response: DNS, connection,
+    /// timeout, or body decoding failed.
     #[error("request to the API failed: {0}")]
     Request(#[from] reqwest::Error),
+    /// The auth endpoint answered a login or refresh with a non-success
+    /// status.
     #[error("auth failed (HTTP {status}) while {what}")]
-    Auth { status: u16, what: &'static str },
+    Auth {
+        /// HTTP status the auth endpoint answered with.
+        status: u16,
+        /// Which step failed ("logging in", "refreshing the token").
+        what: &'static str,
+    },
+    /// No token to attach, or a 401 survived the single refresh: the
+    /// run cannot authenticate and ends.
     #[error("token rejected: a refresh did not restore access")]
     Unauthorized,
+    /// A non-success, non-retried status from a data endpoint.
     #[error("HTTP {status} from {path}: {body}")]
     Http {
+        /// HTTP status code of the response.
         status: u16,
+        /// Request path, without the query string.
         path: String,
+        /// First 300 characters of the response body, for diagnostics.
         body: String,
     },
+    /// The pagination walk saw `MAX_PAGES` consecutive full pages —
+    /// with a fixed page size this means the server ignores paging.
     #[error("pagination safety cap hit ({pages} full pages of {path})")]
-    TooManyPages { pages: usize, path: String },
+    TooManyPages {
+        /// The cap that was reached (always `MAX_PAGES`).
+        pages: usize,
+        /// Request path that was being walked.
+        path: String,
+    },
 }
 
+/// Result alias for everything in this module.
 pub type ApiResult<T> = Result<T, ApiError>;
 
 /// A skip/limit page for list endpoints without other parameters.
@@ -53,6 +78,10 @@ fn skip_limit(skip: u32, limit: u32) -> Vec<(&'static str, String)> {
     vec![("skip", skip.to_string()), ("limit", limit.to_string())]
 }
 
+/// The polite HTTP client: a base URL, the token pair from a single
+/// login, and the timestamp that keeps requests at least `THROTTLE`
+/// apart. Every request goes through the private helpers below, which
+/// enforce the invariants from the module docs.
 pub struct Client {
     http: reqwest::blocking::Client,
     base: String,
@@ -61,7 +90,46 @@ pub struct Client {
     last_request_at: Option<Instant>,
 }
 
+impl std::fmt::Debug for Client {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Tokens appear as present-or-not only: they must never be
+        // printable via `{:?}` (and thus via logs).
+        f.debug_struct("Client")
+            .field("http", &self.http)
+            .field("base", &self.base)
+            .field(
+                "access_token",
+                &self.access_token.as_ref().map(|_| "[redacted]"),
+            )
+            .field(
+                "refresh_token",
+                &self.refresh_token.as_ref().map(|_| "[redacted]"),
+            )
+            .field("last_request_at", &self.last_request_at)
+            .finish()
+    }
+}
+
+/// Whether a request carries the bearer token. Required requests attach
+/// it and get the single 401-driven refresh; public requests go out
+/// bare and never refresh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Auth {
+    /// Public endpoint: no token attached, a 401 is a plain error.
+    Public,
+    /// Authenticated endpoint: attach the token, refresh once on 401.
+    Required,
+}
+
 impl Client {
+    /// Build a client for `base_url`; a trailing slash is trimmed so
+    /// path concatenation stays predictable. No request is made here.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the underlying HTTP client cannot be built (TLS
+    /// backend or resolver initialization); [`ApiError::Request`]
+    /// carries the cause.
     pub fn new(base_url: &str) -> ApiResult<Self> {
         let http = reqwest::blocking::Client::builder()
             .timeout(TIMEOUT)
@@ -80,6 +148,12 @@ impl Client {
     /// One login per run: fetch and keep both tokens in memory only.
     /// Login and refresh are single-shot on purpose: failing auth is
     /// loud, not retried (a transient 5xx here ends the run).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the token endpoint is unreachable or its body is not
+    /// a token response ([`ApiError::Request`]), or it answers with a
+    /// non-success status ([`ApiError::Auth`]). No retry is attempted.
     pub fn login(&mut self, email: &str, password: &str) -> ApiResult<()> {
         self.throttle();
         let response = self
@@ -132,30 +206,31 @@ impl Client {
     /// Pause until THROTTLE has passed since the previous request.
     fn throttle(&mut self) {
         if let Some(last) = self.last_request_at {
-            let elapsed = last.elapsed();
-            if elapsed < THROTTLE {
-                thread::sleep(THROTTLE - elapsed);
+            // checked_sub instead of the guarded `-`: a clock jump (the
+            // instant is older than the throttle) must skip the sleep,
+            // not panic.
+            if let Some(wait) = THROTTLE.checked_sub(last.elapsed()) {
+                thread::sleep(wait);
             }
         }
         self.last_request_at = Some(Instant::now());
     }
 
-    /// GET with the politeness policy: `auth` attaches the bearer token
-    /// and requires a login to exist.
+    /// GET with the politeness policy: [`Auth::Required`] attaches the
+    /// bearer token and requires a login to exist.
     fn get(
         &mut self,
         path: &str,
         query: &[(&'static str, String)],
-        auth: bool,
+        auth: Auth,
     ) -> ApiResult<reqwest::blocking::Response> {
         let url = format!("{}{path}", self.base);
         let mut refreshed = false;
         let mut attempt: u32 = 1;
         loop {
-            let token = if auth {
-                Some(self.access_token.clone().ok_or(ApiError::Unauthorized)?)
-            } else {
-                None
+            let token = match auth {
+                Auth::Required => Some(self.access_token.clone().ok_or(ApiError::Unauthorized)?),
+                Auth::Public => None,
             };
             self.throttle();
             let mut request = self.http.get(&url).query(query);
@@ -175,7 +250,7 @@ impl Client {
                 }
             };
             let status = response.status();
-            if status.as_u16() == 401 && auth {
+            if status.as_u16() == 401 && auth == Auth::Required {
                 if refreshed {
                     return Err(ApiError::Unauthorized);
                 }
@@ -218,7 +293,7 @@ impl Client {
         &mut self,
         path: &str,
         query: &[(&'static str, String)],
-        auth: bool,
+        auth: Auth,
     ) -> ApiResult<T> {
         let response = self.get(path, query, auth)?;
         Ok(response.json()?)
@@ -230,7 +305,7 @@ impl Client {
         path: &str,
         page_size: u32,
         build_query: impl Fn(u32, u32) -> Vec<(&'static str, String)>,
-        auth: bool,
+        auth: Auth,
     ) -> ApiResult<Vec<T>> {
         let mut items = Vec::new();
         let mut skip: u32 = 0;
@@ -246,7 +321,8 @@ impl Client {
             let page: Vec<T> = self.get_json(path, &build_query(skip, page_size), auth)?;
             let fetched = page.len();
             items.extend(page);
-            if fetched < page_size as usize {
+            // `usize` is at least `u32` wide on every supported target.
+            if fetched < usize::try_from(page_size).expect("u32 fits into usize") {
                 return Ok(items);
             }
             skip += page_size;
@@ -254,13 +330,26 @@ impl Client {
     }
 
     /// Public items list; walks all pages.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a page request fails after all its retries
+    /// ([`ApiError::Request`], [`ApiError::Http`]) or the pagination
+    /// safety cap is hit ([`ApiError::TooManyPages`]).
     pub fn items(&mut self) -> ApiResult<Vec<Item>> {
-        self.get_all_pages("/api/v1/items", PAGE_ITEMS, skip_limit, false)
+        self.get_all_pages("/api/v1/items", PAGE_ITEMS, skip_limit, Auth::Public)
     }
 
     /// One item by id (auth required).
+    ///
+    /// # Errors
+    ///
+    /// Fails when no login happened first ([`ApiError::Unauthorized`]),
+    /// the API answers with a non-success status such as 404
+    /// ([`ApiError::Http`]), or the body is not a valid item
+    /// ([`ApiError::Request`]).
     pub fn item(&mut self, item_id: u64) -> ApiResult<Item> {
-        self.get_json(&format!("/api/v1/items/{item_id}"), &[], true)
+        self.get_json(&format!("/api/v1/items/{item_id}"), &[], Auth::Required)
     }
 }
 

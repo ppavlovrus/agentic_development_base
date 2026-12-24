@@ -20,6 +20,12 @@ fn login(cfg: &Config, client: &mut Client, for_what: &str) -> Result<()> {
 }
 
 /// `items`: a public list call, merged into the local index and printed.
+///
+/// # Errors
+///
+/// Fails when the API client cannot be built, the paginated list fails
+/// after all its retries, or the fetched items cannot be saved to the
+/// local index.
 pub fn items(cfg: &Config) -> Result<()> {
     let mut client = Client::new(&cfg.base_url)?;
     let items = client.items()?;
@@ -38,6 +44,11 @@ pub fn items(cfg: &Config) -> Result<()> {
 
 /// `show`: one item in depth — the authed path, also merged into the
 /// index so later `items` runs see it.
+///
+/// # Errors
+///
+/// Fails when credentials are not configured, the login or the fetch
+/// fails, or the item cannot be merged into the local index.
 pub fn show(cfg: &Config, item_id: u64) -> Result<()> {
     let mut client = Client::new(&cfg.base_url)?;
     login(cfg, &mut client, "the show command")?;

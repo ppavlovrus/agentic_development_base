@@ -1,6 +1,8 @@
 //! Wire models against synthetic fixtures (offline, fixtures only).
 
-use app::models::{Item, TokenResponse};
+use std::collections::BTreeMap;
+
+use app::models::{Item, LoginRequest, RefreshRequest, TokenResponse};
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(format!("tests/fixtures/{name}")).expect("fixture is committed")
@@ -36,4 +38,43 @@ fn token_fixture_keeps_user_payload_in_extra() {
     assert_eq!(token.access_token, "fixture-access-token");
     assert!(token.extra.contains_key("user"));
     assert!(token.extra.contains_key("expires_in"));
+}
+
+#[test]
+fn secret_bearing_models_debug_output_is_redacted() {
+    let token = TokenResponse {
+        access_token: "secret-access".to_owned(),
+        refresh_token: "secret-refresh".to_owned(),
+        extra: BTreeMap::new(),
+    };
+    let cases = [
+        ("TokenResponse", format!("{token:?}")),
+        (
+            "LoginRequest",
+            format!(
+                "{:?}",
+                LoginRequest {
+                    username: "user",
+                    password: "secret-password"
+                }
+            ),
+        ),
+        (
+            "RefreshRequest",
+            format!(
+                "{:?}",
+                RefreshRequest {
+                    refresh_token: "secret-refresh"
+                }
+            ),
+        ),
+    ];
+    for (model, debug) in cases {
+        for secret in ["secret-access", "secret-refresh", "secret-password"] {
+            assert!(
+                !debug.contains(secret),
+                "{model} leaks {secret} via Debug: {debug}"
+            );
+        }
+    }
 }

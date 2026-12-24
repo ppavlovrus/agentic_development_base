@@ -1,5 +1,5 @@
 //! Politeness invariants of the HTTP layer, verified offline against a
-//! hand-rolled local mock server (std::net only, no new dependencies).
+//! hand-rolled local mock server (`std::net` only, no new dependencies).
 //! The retry and throttle sleeps are real (1 s / 2 s backoff, 400 ms
 //! gaps), so this suite takes several seconds.
 

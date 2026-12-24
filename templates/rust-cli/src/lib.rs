@@ -10,6 +10,8 @@
 //! call (sequential and throttled), [`store`] writes the `data/` output,
 //! [`commands`] implements the subcommands.
 
+#![expect(clippy::print_stdout, reason = "a console tool reports through stdout")]
+
 pub mod api;
 pub mod commands;
 pub mod config;

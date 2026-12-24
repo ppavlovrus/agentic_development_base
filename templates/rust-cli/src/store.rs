@@ -13,11 +13,16 @@ use serde_json::Value;
 
 use crate::models::Item;
 
+/// The local file store: `items.json` under `root`, merged by id across
+/// runs, written atomically (see the module docs).
+#[derive(Debug)]
 pub struct Store {
     root: PathBuf,
 }
 
 impl Store {
+    /// A store rooted at `root`; nothing touches the disk until the
+    /// first write.
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
     }
@@ -29,6 +34,12 @@ impl Store {
     /// Merge `items` into `data/items.json` keyed by `item_id` (upsert).
     /// Returns how many records the file holds afterwards. A corrupt
     /// existing index is an error, never a silent reset.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the root directory cannot be created, the existing
+    /// index cannot be read or is not valid JSON, an item cannot be
+    /// serialized, or the atomic write (tmp file + rename) fails.
     pub fn save_items(&self, items: &[Item]) -> Result<usize> {
         // The index file lives directly in the root; other writers only
         // create their own subdirectories, so create the root here.

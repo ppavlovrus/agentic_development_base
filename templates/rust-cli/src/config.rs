@@ -21,18 +21,42 @@ const KEYS: &[&str] = &["APP_BASE_URL", "APP_DATA_DIR", "APP_EMAIL", "APP_PASSWO
 const DEFAULT_BASE_URL: &str = "https://api.example.com";
 const DEFAULT_DATA_DIR: &str = "data";
 
-// No `Debug`: the password must never be printable via `{:?}`.
+/// Settings the whole run agrees on, assembled once from `.env` and the
+/// process environment. `Debug` is written by hand: the password is
+/// redacted, never printable via `{:?}`.
 #[derive(Clone)]
 pub struct Config {
+    /// API root the client talks to (`APP_BASE_URL`).
     pub base_url: String,
+    /// Login email (`APP_EMAIL`), when credentials are configured.
     pub email: Option<String>,
+    /// Login password (`APP_PASSWORD`); redacted in `Debug` output.
     pub password: Option<String>,
+    /// Directory the store writes to (`APP_DATA_DIR`).
     pub data_dir: PathBuf,
+}
+
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The password appears as present-or-not only: it must never be
+        // printable via `{:?}` (and thus via logs).
+        f.debug_struct("Config")
+            .field("base_url", &self.base_url)
+            .field("email", &self.email)
+            .field("password", &self.password.as_ref().map(|_| "[redacted]"))
+            .field("data_dir", &self.data_dir)
+            .finish()
+    }
 }
 
 impl Config {
     /// Load from the process environment plus `.env` in the current
     /// directory (a missing `.env` is normal).
+    ///
+    /// # Errors
+    ///
+    /// Fails only when a `.env` exists but cannot be read (permissions,
+    /// invalid UTF-8); absent keys fall back to defaults either way.
     pub fn load() -> Result<Self> {
         let file_vars = match std::fs::read_to_string(".env") {
             Ok(text) => parse_env_file(&text),
