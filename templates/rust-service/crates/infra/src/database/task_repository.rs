@@ -12,11 +12,15 @@ use domain::repositories::TaskRepository;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+/// PostgreSQL-backed [`TaskRepository`]; all state lives in the database.
+#[derive(Debug)]
 pub struct PostgresTaskRepository {
     pool: PgPool,
 }
 
 impl PostgresTaskRepository {
+    /// Repository over the given pool; the pool is shared, not owned
+    /// exclusively.
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
@@ -38,7 +42,7 @@ impl TryFrom<TaskRow> for Task {
     fn try_from(row: TaskRow) -> Result<Self, Self::Error> {
         Ok(Self {
             id: row.id,
-            title: Title::new(row.title).map_err(|e| RepositoryError::Corrupted(e.to_string()))?,
+            title: Title::new(&row.title).map_err(|e| RepositoryError::Corrupted(e.to_string()))?,
             status: TaskStatus::parse(&row.status)
                 .map_err(|e| RepositoryError::Corrupted(e.to_string()))?,
             created_at: row.created_at,
@@ -63,7 +67,7 @@ impl TaskRepository for PostgresTaskRepository {
         )
         .execute(&self.pool)
         .await
-        .map_err(map_db_error)?;
+        .map_err(|e| map_db_error(&e))?;
         Ok(())
     }
 
@@ -79,13 +83,14 @@ impl TaskRepository for PostgresTaskRepository {
         )
         .fetch_optional(&self.pool)
         .await
-        .map_err(map_db_error)?;
+        .map_err(|e| map_db_error(&e))?;
         row.map(Task::try_from).transpose()
     }
 
     async fn list(&self, limit: u64) -> Result<Vec<Task>, RepositoryError> {
-        // Clamped upstream by the service; the cast is therefore lossless.
-        let limit = limit as i64;
+        // Clamp instead of casting: `LIMIT $1` wants i64, and a u64 above
+        // i64::MAX would wrap. An over-large limit degenerates to "no limit".
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let rows = sqlx::query_as!(
             TaskRow,
             r#"
@@ -98,7 +103,7 @@ impl TaskRepository for PostgresTaskRepository {
         )
         .fetch_all(&self.pool)
         .await
-        .map_err(map_db_error)?;
+        .map_err(|e| map_db_error(&e))?;
         rows.into_iter().map(Task::try_from).collect()
     }
 
@@ -122,7 +127,7 @@ impl TaskRepository for PostgresTaskRepository {
         )
         .execute(&self.pool)
         .await
-        .map_err(map_db_error)?;
+        .map_err(|e| map_db_error(&e))?;
         if result.rows_affected() == 0 {
             // The service verified the task exists just before this call,
             // so reaching here means the status changed concurrently.
@@ -135,8 +140,8 @@ impl TaskRepository for PostgresTaskRepository {
 }
 
 /// Translate driver errors into storage-agnostic domain errors.
-fn map_db_error(err: sqlx::Error) -> RepositoryError {
-    if let sqlx::Error::Database(ref db_err) = err
+fn map_db_error(err: &sqlx::Error) -> RepositoryError {
+    if let sqlx::Error::Database(db_err) = err
         && db_err.is_unique_violation()
     {
         return RepositoryError::Conflict(db_err.message().to_owned());

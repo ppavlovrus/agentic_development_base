@@ -9,9 +9,16 @@ use sqlx::postgres::{PgPool, PgPoolOptions};
 
 use crate::config::DatabaseSettings;
 
+/// Shared PostgreSQL connection pool handed to repositories and health
+/// probes.
 pub type DbPool = PgPool;
 
 /// Connect a pool with sane acquisition timeout (5s covers container startup).
+///
+/// # Errors
+///
+/// [`sqlx::Error`] when the connection string is invalid or the server
+/// cannot be reached.
 pub async fn connect_pool(settings: &DatabaseSettings) -> Result<PgPool, sqlx::Error> {
     PgPoolOptions::new()
         .max_connections(settings.max_connections)
@@ -22,6 +29,11 @@ pub async fn connect_pool(settings: &DatabaseSettings) -> Result<PgPool, sqlx::E
 
 /// Apply pending migrations from the workspace-level `migrations/` directory.
 /// Called by every binary at startup so the schema is always current.
+///
+/// # Errors
+///
+/// [`sqlx::migrate::MigrateError`] when migration files are invalid or a
+/// migration fails against the database.
 pub async fn run_migrations(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     sqlx::migrate!("../../migrations").run(pool).await
 }

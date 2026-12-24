@@ -1,5 +1,6 @@
 //! Task use cases: validation, persistence, event publishing.
 
+use std::fmt;
 use std::sync::Arc;
 
 use chrono::Utc;
@@ -10,12 +11,24 @@ use uuid::Uuid;
 
 use crate::error::TaskServiceError;
 
+/// Task use cases over injected ports: a repository for persistence and an
+/// event publisher for notifications. No I/O types here — the composition
+/// root decides the implementations.
 pub struct TaskService {
     repository: Arc<dyn TaskRepository>,
     publisher: Arc<dyn EventPublisher>,
 }
 
+impl fmt::Debug for TaskService {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Ports are trait objects without Debug; the wiring layout is all
+        // there is to show.
+        f.debug_struct("TaskService").finish_non_exhaustive()
+    }
+}
+
 impl TaskService {
+    /// Wire the service to its ports.
     pub fn new(repository: Arc<dyn TaskRepository>, publisher: Arc<dyn EventPublisher>) -> Self {
         Self {
             repository,
@@ -23,9 +36,20 @@ impl TaskService {
         }
     }
 
+    /// Validate a title, persist a new `todo` task and publish a
+    /// [`TaskCreated`] event.
+    ///
+    /// # Errors
+    ///
+    /// - [`TaskServiceError::InvalidTask`] when the title fails validation.
+    /// - [`TaskServiceError::Storage`] when persisting fails.
+    /// - [`TaskServiceError::Publishing`] when the broker does not confirm
+    ///   the event (the task row is already committed — see the in-code
+    ///   shortcut note below).
+    /// - [`TaskServiceError::Internal`] when event serialization fails.
     #[tracing::instrument(skip(self, raw_title), fields(task.title = raw_title))]
     pub async fn create_task(&self, raw_title: String) -> Result<Task, TaskServiceError> {
-        let title = Title::new(raw_title)?;
+        let title = Title::new(&raw_title)?;
         let now = Utc::now();
         let task = Task {
             id: Uuid::now_v7(),
@@ -52,6 +76,12 @@ impl TaskService {
         Ok(task)
     }
 
+    /// Fetch one task by id.
+    ///
+    /// # Errors
+    ///
+    /// [`TaskServiceError::TaskNotFound`] when the id is unknown;
+    /// [`TaskServiceError::Storage`] on storage failure.
     pub async fn get_task(&self, id: Uuid) -> Result<Task, TaskServiceError> {
         self.repository
             .find_by_id(id)
@@ -59,12 +89,27 @@ impl TaskService {
             .ok_or(TaskServiceError::TaskNotFound(id))
     }
 
+    /// List tasks newest first, `limit` clamped into `1..=200`.
+    ///
+    /// # Errors
+    ///
+    /// [`TaskServiceError::Storage`] on storage failure.
     pub async fn list_tasks(&self, limit: u64) -> Result<Vec<Task>, TaskServiceError> {
         const MAX_LIMIT: u64 = 200;
         let limit = limit.clamp(1, MAX_LIMIT);
         Ok(self.repository.list(limit).await?)
     }
 
+    /// Move a task one step forward in the state machine.
+    ///
+    /// # Errors
+    ///
+    /// - [`TaskServiceError::TaskNotFound`] when the id is unknown.
+    /// - [`TaskServiceError::InvalidTransition`] when the move is illegal
+    ///   (backwards, self-loop or from terminal `done`).
+    /// - [`TaskServiceError::Storage`] when persistence fails, including the
+    ///   `Conflict` variant when a concurrent writer won the compare-and-set
+    ///   race.
     #[tracing::instrument(skip(self))]
     pub async fn update_task_status(
         &self,
@@ -108,8 +153,13 @@ mod tests {
     ) {
         let repo = Arc::new(InMemoryTaskRepository::new());
         let publisher = Arc::new(CapturingPublisher::default());
+        // Clone as concrete types first: under the service's expected
+        // `Arc<dyn Trait>` parameters, `Arc::clone` resolves against the
+        // trait object and `&Arc<Concrete>` would not unsize-coerce.
+        let repository = Arc::clone(&repo);
+        let publisher_handle = Arc::clone(&publisher);
         (
-            TaskService::new(repo.clone(), publisher.clone()),
+            TaskService::new(repository, publisher_handle),
             repo,
             publisher,
         )

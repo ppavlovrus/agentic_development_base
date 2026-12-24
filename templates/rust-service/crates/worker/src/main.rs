@@ -41,7 +41,7 @@ async fn main() -> anyhow::Result<()> {
 
     loop {
         tokio::select! {
-            _ = shutdown.cancelled() => break,
+            () = shutdown.cancelled() => break,
             delivery = consumer.next() => {
                 let Some(delivery) = delivery else {
                     // Broker cancelled the consumer; nothing more will arrive.

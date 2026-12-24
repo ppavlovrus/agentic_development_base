@@ -1,7 +1,5 @@
 //! API unit tests: router + handlers over in-memory fakes, no I/O.
 
-#![allow(clippy::unwrap_used)]
-
 use std::sync::Arc;
 
 use app::fakes::{CapturingPublisher, InMemoryTaskRepository};
@@ -36,39 +34,44 @@ fn test_router() -> axum::Router {
     build_router(state)
 }
 
-async fn respond(router: &axum::Router, request: Request<Body>) -> (StatusCode, Value) {
-    let response = router.clone().oneshot(request).await.unwrap();
+async fn respond(
+    router: &axum::Router,
+    request: Request<Body>,
+) -> anyhow::Result<(StatusCode, Value)> {
+    let response = router.clone().oneshot(request).await?;
     let status = response.status();
-    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let bytes = response.into_body().collect().await?.to_bytes();
     let body = if bytes.is_empty() {
         Value::Null
     } else {
         serde_json::from_slice(&bytes).expect("responses are JSON")
     };
-    (status, body)
+    Ok((status, body))
 }
 
-async fn post_task(router: &axum::Router, title: &str) -> (StatusCode, Value) {
+async fn post_task(router: &axum::Router, title: &str) -> anyhow::Result<(StatusCode, Value)> {
     let request = Request::builder()
         .method("POST")
         .uri("/api/tasks")
         .header("content-type", "application/json")
         .body(Body::from(
             serde_json::json!({ "title": title }).to_string(),
-        ))
-        .unwrap();
+        ))?;
     respond(router, request).await
 }
 
-async fn patch_status(router: &axum::Router, id: &str, status: &str) -> (StatusCode, Value) {
+async fn patch_status(
+    router: &axum::Router,
+    id: &str,
+    status: &str,
+) -> anyhow::Result<(StatusCode, Value)> {
     let request = Request::builder()
         .method("PATCH")
         .uri(format!("/api/tasks/{id}/status"))
         .header("content-type", "application/json")
         .body(Body::from(
             serde_json::json!({ "status": status }).to_string(),
-        ))
-        .unwrap();
+        ))?;
     respond(router, request).await
 }
 
@@ -76,7 +79,7 @@ async fn patch_status(router: &axum::Router, id: &str, status: &str) -> (StatusC
 async fn create_task_returns_201_with_task() {
     let router = test_router();
 
-    let (status, body) = post_task(&router, "write the template").await;
+    let (status, body) = post_task(&router, "write the template").await.unwrap();
 
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(body["title"], "write the template");
@@ -88,7 +91,7 @@ async fn create_task_returns_201_with_task() {
 async fn create_task_rejects_empty_title_with_422() {
     let router = test_router();
 
-    let (status, body) = post_task(&router, "   ").await;
+    let (status, body) = post_task(&router, "   ").await.unwrap();
 
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(body["error"], "title must not be empty");
@@ -105,7 +108,8 @@ async fn get_missing_task_returns_404() {
             .body(Body::empty())
             .unwrap(),
     )
-    .await;
+    .await
+    .unwrap();
 
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
@@ -113,28 +117,28 @@ async fn get_missing_task_returns_404() {
 #[tokio::test]
 async fn status_transitions_enforced_over_http() {
     let router = test_router();
-    let (_, created) = post_task(&router, "task one").await;
+    let (_, created) = post_task(&router, "task one").await.unwrap();
     let id = created["id"].as_str().unwrap();
 
     // todo -> doing is legal.
-    let (status, body) = patch_status(&router, id, "doing").await;
+    let (status, body) = patch_status(&router, id, "doing").await.unwrap();
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["status"], "doing");
 
     // doing -> todo is not.
-    let (status, _) = patch_status(&router, id, "todo").await;
+    let (status, _) = patch_status(&router, id, "todo").await.unwrap();
     assert_eq!(status, StatusCode::CONFLICT);
 
     // Unknown status values are a validation error.
-    let (status, _) = patch_status(&router, id, "archived").await;
+    let (status, _) = patch_status(&router, id, "archived").await.unwrap();
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
 async fn list_returns_created_tasks() {
     let router = test_router();
-    post_task(&router, "task one").await;
-    post_task(&router, "task two").await;
+    post_task(&router, "task one").await.unwrap();
+    post_task(&router, "task two").await.unwrap();
 
     let (status, body) = respond(
         &router,
@@ -143,7 +147,8 @@ async fn list_returns_created_tasks() {
             .body(Body::empty())
             .unwrap(),
     )
-    .await;
+    .await
+    .unwrap();
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body.as_array().unwrap().len(), 2);
@@ -160,7 +165,8 @@ async fn health_live_never_touches_dependencies() {
             .body(Body::empty())
             .unwrap(),
     )
-    .await;
+    .await
+    .unwrap();
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["status"], "live");

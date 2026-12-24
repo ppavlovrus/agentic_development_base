@@ -1,8 +1,6 @@
 //! HTTP API wiring: router, state, handlers. The binary in `main.rs` is a
 //! thin composition root; everything testable lives in this library.
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
-
 pub mod api;
 pub mod state;
 
@@ -18,6 +16,8 @@ use tower_http::trace::TraceLayer;
 use crate::api::handlers;
 use crate::state::AppState;
 
+/// Assemble the HTTP router: `/api` task endpoints plus health probes,
+/// wrapped in tracing, timeout and CORS layers.
 pub fn build_router(state: AppState) -> Router {
     let api = Router::new()
         .route(

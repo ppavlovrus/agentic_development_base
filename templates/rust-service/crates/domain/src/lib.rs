@@ -4,8 +4,6 @@
 //! lapin, axum). Contracts are expressed as traits; implementations live in
 //! `infra`, orchestration in `app`.
 
-#![cfg_attr(test, allow(clippy::unwrap_used))]
-
 pub mod entities;
 pub mod error;
 pub mod events;

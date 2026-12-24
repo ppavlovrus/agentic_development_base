@@ -7,12 +7,16 @@ use crate::error::TaskError;
 /// Task status: `todo -> doing -> done`, `done` is terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskStatus {
+    /// Created, work not started yet. The only starting state.
     Todo,
+    /// Work is in progress.
     Doing,
+    /// Work finished; terminal — no transition leads away from it.
     Done,
 }
 
 impl TaskStatus {
+    /// Lowercase representation used on the wire and in storage.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Todo => "todo",
@@ -22,6 +26,11 @@ impl TaskStatus {
     }
 
     /// Parse a status as stored in the database or received over the wire.
+    ///
+    /// # Errors
+    ///
+    /// [`TaskError::UnknownStatus`] for any value other than the three
+    /// [`as_str`](Self::as_str) representations.
     pub fn parse(value: &str) -> Result<Self, TaskError> {
         match value {
             "todo" => Ok(Self::Todo),

@@ -15,7 +15,7 @@ pub async fn live() -> impl IntoResponse {
     )
 }
 
-/// Dependencies are reachable: PostgreSQL, Redis, RabbitMQ.
+/// Dependencies are reachable: PostgreSQL, Redis, `RabbitMQ`.
 pub async fn ready(State(state): State<AppState>) -> Response {
     let report = state.health.check().await;
     let status = if report.is_ready() {

@@ -1,4 +1,4 @@
-//! Infrastructure: PostgreSQL, Redis, RabbitMQ implementations of domain
+//! Infrastructure: PostgreSQL, Redis, `RabbitMQ` implementations of domain
 //! traits, plus configuration, telemetry and startup helpers.
 //!
 //! Dependencies point inward: `infra` implements `domain` contracts and

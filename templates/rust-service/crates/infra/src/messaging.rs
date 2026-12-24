@@ -1,4 +1,4 @@
-//! RabbitMQ access: publishing with confirms and consumer creation.
+//! `RabbitMQ` access: publishing with confirms and consumer creation.
 //!
 //! Topology is intentionally minimal: one durable queue per routing key,
 //! publishing through the default exchange. Declare is idempotent, so both
@@ -21,6 +21,16 @@ use crate::config::RabbitMqSettings;
 
 /// Connect with a short retry window so slow container starts don't kill
 /// the binary.
+///
+/// # Errors
+///
+/// [`lapin::Error`] of the last failed attempt after all retries are spent.
+///
+/// # Panics
+///
+/// The final `expect` is unreachable: the retry loop always executes at
+/// least once (`ATTEMPTS = 10`), so `last_err` is always set when it is
+/// evaluated.
 // shortcut: retries cover startup only; a mid-run connection loss surfaces as
 // an error and the process exits — let the supervisor restart it.
 pub async fn connect_with_retry(settings: &RabbitMqSettings) -> Result<Connection, lapin::Error> {
@@ -43,6 +53,11 @@ pub async fn connect_with_retry(settings: &RabbitMqSettings) -> Result<Connectio
 }
 
 /// Idempotently declare the durable queue backing `routing_key`.
+///
+/// # Errors
+///
+/// [`lapin::Error`] when the channel is broken or the broker refuses the
+/// declaration.
 pub async fn ensure_queue(channel: &Channel, routing_key: &str) -> Result<(), lapin::Error> {
     channel
         .queue_declare(
@@ -59,11 +74,19 @@ pub async fn ensure_queue(channel: &Channel, routing_key: &str) -> Result<(), la
 
 /// Publisher with broker confirms enabled: every publish resolves only after
 /// the broker acknowledged the message.
+#[derive(Debug)]
 pub struct RabbitEventPublisher {
     channel: Channel,
 }
 
 impl RabbitEventPublisher {
+    /// Open a confirm-enabled channel on `connection` and declare the
+    /// topology (all known event queues).
+    ///
+    /// # Errors
+    ///
+    /// [`lapin::Error`] when the channel or the confirms mode cannot be
+    /// established, or a queue declaration fails.
     pub async fn new(connection: &Connection) -> Result<Self, lapin::Error> {
         let channel = connection.create_channel().await?;
         channel
@@ -104,6 +127,11 @@ impl EventPublisher for RabbitEventPublisher {
 }
 
 /// Create a consumer with manual acknowledgements for `routing_key`'s queue.
+///
+/// # Errors
+///
+/// [`lapin::Error`] when the channel, queue declaration, `QoS` setup or the
+/// consume call fails.
 pub async fn consumer_for(
     connection: &Connection,
     routing_key: &str,
@@ -124,12 +152,22 @@ pub async fn consumer_for(
 }
 
 /// Acknowledge a processed delivery.
+///
+/// # Errors
+///
+/// [`lapin::Error`] when the channel is broken and the ack could not be
+/// sent.
 pub async fn ack(delivery: &lapin::message::Delivery) -> Result<(), lapin::Error> {
     delivery.ack(BasicAckOptions::default()).await.map(|_| ())
 }
 
 /// Reject a broken delivery without requeueing: a poison message must not
 /// loop forever.
+///
+/// # Errors
+///
+/// [`lapin::Error`] when the channel is broken and the nack could not be
+/// sent.
 pub async fn reject(delivery: &lapin::message::Delivery) -> Result<(), lapin::Error> {
     delivery
         .nack(BasicNackOptions {

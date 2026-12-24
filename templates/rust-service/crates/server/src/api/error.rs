@@ -6,16 +6,23 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use domain::error::RepositoryError;
 
+/// API-level errors, mapped one-to-one onto HTTP status codes in
+/// [`IntoResponse`]; service errors convert into these via [`From`].
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
+    /// The addressed resource does not exist → 404.
     #[error("resource not found")]
     NotFound,
+    /// The request payload failed validation → 422.
     #[error("{0}")]
     Validation(String),
+    /// The request collides with concurrent or prior state → 409.
     #[error("conflict: {0}")]
     Conflict(String),
+    /// A backing dependency is down → 503.
     #[error("dependency unavailable")]
     ServiceUnavailable,
+    /// Anything that must not leak details to the client → 500.
     #[error("internal error")]
     Internal,
 }

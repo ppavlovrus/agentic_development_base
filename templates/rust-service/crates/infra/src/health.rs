@@ -11,17 +11,24 @@ use crate::database::DbPool;
 /// provide stubs (the same dependency-inversion pattern as repositories).
 #[async_trait]
 pub trait HealthProbe: Send + Sync {
+    /// Probe the dependencies and report reachability per dependency.
+    /// Must return quickly (readiness probe timeouts are short).
     async fn check(&self) -> HealthReport;
 }
 
+/// Reachability of each dependency, serialized into the readiness response.
 #[derive(Debug, Serialize)]
 pub struct HealthReport {
+    /// PostgreSQL accepted the probe query.
     pub postgres: bool,
+    /// Redis answered `PING`.
     pub redis: bool,
+    /// `RabbitMQ` connection reports itself connected.
     pub rabbit: bool,
 }
 
 impl HealthReport {
+    /// Report where every dependency is reachable (used by test stubs).
     pub fn all_ok() -> Self {
         Self {
             postgres: true,
@@ -30,12 +37,14 @@ impl HealthReport {
         }
     }
 
+    /// Whether the service may serve traffic: every dependency is up.
     pub fn is_ready(&self) -> bool {
         self.postgres && self.redis && self.rabbit
     }
 }
 
-/// Probes PostgreSQL, Redis and RabbitMQ.
+/// Probes PostgreSQL, Redis and `RabbitMQ` with their production clients.
+#[derive(Debug)]
 pub struct DependencyHealth {
     pool: DbPool,
     redis: RedisClient,
@@ -43,6 +52,7 @@ pub struct DependencyHealth {
 }
 
 impl DependencyHealth {
+    /// Assemble probes over the already-established connections.
     pub fn new(pool: DbPool, redis: RedisClient, rabbit: Connection) -> Self {
         Self {
             pool,

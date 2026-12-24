@@ -1,17 +1,17 @@
-//! End-to-end test against real PostgreSQL, Redis and RabbitMQ in throwaway
-//! containers. Requires docker; run via `just test-int`. Marked `#[ignore]`
-//! so plain `cargo test` stays offline and fast.
+//! End-to-end test against real PostgreSQL, Redis and `RabbitMQ` in
+//! throwaway containers. Requires docker; run via `just test-int`. Marked
+//! `#[ignore]` so plain `cargo test` stays offline and fast.
 //!
 //! NOTE: a testcontainers container is removed when its handle is dropped —
 //! helpers therefore return the handle and tests keep it alive until the end.
-
-#![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use app::services::TaskService;
+use domain::error::RepositoryError;
 use domain::events::{TaskCreated, routing_keys};
+use domain::repositories::TaskRepository;
 use futures_util::StreamExt;
 use infra::cache::RedisClient;
 use infra::config::{DatabaseSettings, RabbitMqSettings, RedisSettings};
@@ -25,9 +25,9 @@ use testcontainers_modules::redis::Redis;
 use testcontainers_modules::testcontainers::ContainerAsync;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 
-async fn start_postgres() -> (DatabaseSettings, ContainerAsync<Postgres>) {
-    let container = Postgres::default().start().await.unwrap();
-    let port = container.get_host_port_ipv4(5432).await.unwrap();
+async fn start_postgres() -> anyhow::Result<(DatabaseSettings, ContainerAsync<Postgres>)> {
+    let container = Postgres::default().start().await?;
+    let port = container.get_host_port_ipv4(5432).await?;
     let settings = DatabaseSettings {
         host: "127.0.0.1".into(),
         port,
@@ -36,40 +36,40 @@ async fn start_postgres() -> (DatabaseSettings, ContainerAsync<Postgres>) {
         database_name: "postgres".into(),
         max_connections: 5,
     };
-    (settings, container)
+    Ok((settings, container))
 }
 
-async fn start_redis() -> (RedisSettings, ContainerAsync<Redis>) {
-    let container = Redis::default().start().await.unwrap();
-    let port = container.get_host_port_ipv4(6379).await.unwrap();
-    (
+async fn start_redis() -> anyhow::Result<(RedisSettings, ContainerAsync<Redis>)> {
+    let container = Redis::default().start().await?;
+    let port = container.get_host_port_ipv4(6379).await?;
+    Ok((
         RedisSettings {
             host: "127.0.0.1".into(),
             port,
         },
         container,
-    )
+    ))
 }
 
-async fn start_rabbitmq() -> (RabbitMqSettings, ContainerAsync<RabbitMq>) {
-    let container = RabbitMq::default().start().await.unwrap();
-    let port = container.get_host_port_ipv4(5672).await.unwrap();
+async fn start_rabbitmq() -> anyhow::Result<(RabbitMqSettings, ContainerAsync<RabbitMq>)> {
+    let container = RabbitMq::default().start().await?;
+    let port = container.get_host_port_ipv4(5672).await?;
     let settings = RabbitMqSettings {
         host: "127.0.0.1".into(),
         port,
         username: "guest".into(),
         password: SecretString::from("guest"),
     };
-    (settings, container)
+    Ok((settings, container))
 }
 
 #[tokio::test]
 #[ignore = "requires docker (testcontainers)"]
 async fn task_lifecycle_end_to_end() {
     // Arrange: throwaway containers and real infrastructure clients.
-    let (db, _pg) = start_postgres().await;
-    let (redis_settings, _redis_container) = start_redis().await;
-    let (rabbit_settings, _rabbit) = start_rabbitmq().await;
+    let (db, _pg) = start_postgres().await.unwrap();
+    let (redis_settings, _redis_container) = start_redis().await.unwrap();
+    let (rabbit_settings, _rabbit) = start_rabbitmq().await.unwrap();
 
     let pool = database::connect_pool(&db).await.unwrap();
     database::run_migrations(&pool).await.unwrap();
@@ -118,9 +118,6 @@ async fn task_lifecycle_end_to_end() {
 
     // Compare-and-set: an update from a stale status conflicts instead of
     // overwriting the current one.
-    use domain::error::RepositoryError;
-    use domain::repositories::TaskRepository;
-
     let direct: Arc<dyn TaskRepository> = Arc::new(PostgresTaskRepository::new(pool.clone()));
     let err = direct
         .update_status(
@@ -138,7 +135,7 @@ async fn task_lifecycle_end_to_end() {
 #[ignore = "requires docker (testcontainers)"]
 async fn pool_connects_via_url_builder() {
     // Guards the connection-string assembly used everywhere else.
-    let (db, _pg) = start_postgres().await;
+    let (db, _pg) = start_postgres().await.unwrap();
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(db.connection_string().expose_secret())

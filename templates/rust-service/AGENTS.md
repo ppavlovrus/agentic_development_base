@@ -62,7 +62,8 @@ cargo test --workspace --all-features   # юнит, офлайн
 
 ## Соглашения
 
-- **Ошибки**: `thiserror` во всех библиотечных крейтах; `anyhow` — только в `main()` бинарей. `unwrap()` в либах запрещён (`clippy::unwrap_used = warn`, в CI `-D warnings`); в тестах — можно (там `#![allow]` уже стоит).
+- **Ошибки**: `thiserror` во всех библиотечных крейтах; `anyhow` — только в `main()` бинарей. `unwrap()` в либах запрещён (`clippy::unwrap_used = warn`, в CI `-D warnings`); в тестах — можно (clippy.toml: `allow-unwrap-in-tests`, действует внутри `#[test]`-функций — хелперам вне тестов возвращайте `Result`); `expect` с пояснением — разрешён везде.
+- **Подавление линтов**: `#[allow]` запрещён; глушить линт только `#[expect(clippy::..., reason = "...")]` на самом узком месте. Таблица линтов — `[workspace.lints.*]` корневого `Cargo.toml`, пороги — `clippy.toml`.
 - **Валидация на границах**: некорректные значения невыразимы — value-объекты с конструкторами в domain (`Title::new`), `parse` для строк извне (`TaskStatus::parse`); вход HTTP дополнительно проверяется serde-десериализацией.
 - **Данные**: id — `Uuid::now_v7()`, время — `DateTime<Utc>`, в PostgreSQL — `TIMESTAMPTZ`; статусные перечисления в БД — TEXT + parse на чтении (domain не знает sqlx).
 - **Секреты** — только через `secrecy::SecretString`; никогда не в логи и не в ошибки.

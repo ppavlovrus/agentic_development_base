@@ -10,7 +10,9 @@
 - **app**: сервисы на fakes. Fakes — вручную написанные реализации трейтов в
   `crates/app/src/fakes.rs` (`InMemoryTaskRepository`, `CapturingPublisher`),
   переиспользуются тестами всех крейтов. Никакого mockall.
-- В тестах разрешён `unwrap()` (в крейтах стоит `cfg_attr(test, allow(...))`).
+- В тестах разрешён `unwrap()` (clippy.toml: `allow-unwrap-in-tests`; действует
+  внутри `#[test]`-функций — общим хелперам файла возвращайте `Result` и
+  вызывайте их через `.unwrap()` в теле теста).
 
 ## 2. API unit (server) — router на fakes, сеть не нужна
 
