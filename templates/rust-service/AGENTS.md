@@ -56,8 +56,8 @@ cargo test --workspace --all-features   # юнит, офлайн
 
 - **Коммиты** — Conventional Commits, одна строка: `type(scope): описание`; типы: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert; `!` перед двоеточием = breaking change. Сообщение — ровно один `-m "..."` (heredoc, `-F`, второй `-m` отклоняются: текст должен быть виден проверкам).
 - **Push**: force push запрещён (`--force-with-lease` в свою ветку — можно); прямые push в `main`/`master` запрещены — только через PR.
-- **Контент добавляемых строк** (`tools/harness/rules.json`): приватные ключи и AWS-ключи — нигде; `dbg!` — нигде в `.rs`; `println!`/`eprintln!` — не в либовом коде крейтов (бинари `main.rs` могут). Проверяются **только новые строки** — легаси не мешает. `unwrap` здесь не дублируется: его ловит clippy.
-- **Самопроверка**: `just harness-test` ( unittest гейта). Новое правило = запись в `rules.json` (`id`, `applies`, `pattern`, `rule`, `fix`) + тест в `tools/harness/tests/`.
+- **Контент добавляемых строк** (`tools/harness/rules.json` + оверлей проекта `rules.local.json`): приватные ключи и AWS-ключи — нигде; `dbg!` — нигде в `.rs`; `println!`/`eprintln!` — не в либовом коде крейтов (бинари `main.rs` могут). Проверяются **только новые строки** — легаси не мешает. `unwrap` здесь не дублируется: его ловит clippy.
+- **Самопроверка**: `just harness-test` ( unittest гейта). Новое правило = запись в `rules.local.json` (`id`, `applies`, `pattern`, `rule`, `fix`; id не повторяет `rules.json`) + тест в `tools/harness/tests/test_local_rules.py`. Сам `tools/harness/` и конфиги хостов синхронизируются из `harness/` репо `agentic_development_base` (`harness/sync.py --target <проект>`) — локально их не править: следующая синхронизация перезапишет.
 - Гейт подключён для ZCode (`.zcode/config.json`), Claude Code (`.claude/settings.json`) и Codex (`.codex/hooks.json`); нуждается в Python ≥ 3.10 (wrapper `tools/harness/gate` сам находит интерпретатор).
 
 ## Соглашения

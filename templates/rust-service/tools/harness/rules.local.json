@@ -1,0 +1,18 @@
+{
+  "rules": [
+    {
+      "id": "rust.no-println-in-libs",
+      "applies": [
+        "crates/*/src/**/*.rs"
+      ],
+      "excludes": [
+        "crates/*/src/main.rs",
+        "crates/*/src/bin/**",
+        "**/tests/**"
+      ],
+      "pattern": "\\b(println|eprintln)!\\(",
+      "rule": "println!/eprintln! do not belong in library code",
+      "fix": "use tracing (info!/warn!/error!) so logs are structured; binaries may print in main.rs"
+    }
+  ]
+}

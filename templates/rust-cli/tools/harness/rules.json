@@ -5,10 +5,6 @@
       "applies": [
         "**/*"
       ],
-      "excludes": [
-        "tools/harness/tests/test_harness.py",
-        "templates/rust-service/tools/harness/tests/test_harness.py"
-      ],
       "excerpt": false,
       "pattern": "-----BEGIN [A-Z ]*PRIVATE KEY-----",
       "rule": "A private key must not live in the repository",
@@ -18,10 +14,6 @@
       "id": "secrets.aws-access-key",
       "applies": [
         "**/*"
-      ],
-      "excludes": [
-        "tools/harness/tests/test_harness.py",
-        "templates/rust-service/tools/harness/tests/test_harness.py"
       ],
       "excerpt": false,
       "pattern": "\\bAKIA[0-9A-Z]{16}\\b",

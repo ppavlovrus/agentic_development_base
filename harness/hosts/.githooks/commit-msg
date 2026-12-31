@@ -1,0 +1,4 @@
+#!/bin/sh
+# Validate the commit message with the harness (conventional format).
+# Interpreter probing lives in tools/harness/gate — one place to maintain.
+exec "$(dirname "$0")/../tools/harness/gate" --commit-msg "$1"

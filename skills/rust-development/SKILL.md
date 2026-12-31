@@ -90,7 +90,11 @@ added lines (no secrets, `dbg!`, or `println!` in library code — CLI
 templates keep `println!` allowed: a CLI prints its output legitimately). If a hook denies your action, read
 the reason — it always says what to do instead — and fix the action. Do not
 bypass hooks (`--no-verify`, changing `core.hooksPath`): the bypasses are
-denied too, and CI catches the rest.
+denied too, and CI catches the rest. The harness has one source
+(`harness/` in the base repo): update a project's copy with
+`python3 harness/sync.py --target <project>` from that repo's root, and put a
+project's own rules into its `tools/harness/rules.local.json` — never edit
+the shipped files, the next sync overwrites them.
 
 ### Companion skills (third-party)
 

@@ -75,7 +75,10 @@ branch is fine), no direct pushes to `main`/`master`, no ambiguous push
 destinations (`--all`, multi-branch `push.default`), no `core.hooksPath`
 tampering; added lines must not contain private/AWS keys, `dbg!`, or
 `println!` in library code. Add your own rules in
-`tools/harness/rules.json` (+ a test). Self-check: `just harness-test`. The
+`tools/harness/rules.local.json` (+ a test in `tools/harness/tests/`); the
+rest of `tools/harness/` is synced from `agentic_development_base`
+(`harness/sync.py --target`), so change it there, not here. Self-check:
+`just harness-test`. The
 hook config ships for ZCode (`.zcode/config.json`), Claude Code
 (`.claude/settings.json`) and Codex (`.codex/hooks.json`).
 

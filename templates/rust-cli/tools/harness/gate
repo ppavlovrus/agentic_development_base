@@ -2,7 +2,15 @@
 # Pick the first Python >= 3.10 and run the PreToolUse gate.
 # Hook configs point here, so machines whose default python3 is older
 # (or missing) still work as long as any modern interpreter exists.
-for candidate in python3.13 python3.12 python3.11 python3.10 python3 python; do
+# Newest minor first; extend the range when a new Python ships.
+for minor in 15 14 13 12 11 10; do
+  candidate="python3.$minor"
+  if command -v "$candidate" >/dev/null 2>&1 \
+     && "$candidate" -c "import sys; sys.exit(sys.version_info < (3, 10))" >/dev/null 2>&1; then
+    exec "$candidate" "$(dirname "$0")/gate.py" "$@"
+  fi
+done
+for candidate in python3 python; do
   if command -v "$candidate" >/dev/null 2>&1 \
      && "$candidate" -c "import sys; sys.exit(sys.version_info < (3, 10))" >/dev/null 2>&1; then
     exec "$candidate" "$(dirname "$0")/gate.py" "$@"

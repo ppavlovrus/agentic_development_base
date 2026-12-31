@@ -16,7 +16,7 @@ replaces the demo domain and keeps the layout and the invariants.
 | `src/store.rs` | `data/` output: `items.json` merged by id, atomic writes |
 | `src/commands.rs` | subcommand implementations and printing |
 | `tests/fixtures/` | synthetic API responses (no token material, no credentials) |
-| `tools/harness/` | hard layer copied from `agentic_development_base` — do not diverge locally |
+| `tools/harness/` | hard layer synced from `agentic_development_base` (`harness/`) — never edit here; own rules go into `rules.local.json` |
 
 ## Starting a project from this template
 
@@ -61,10 +61,14 @@ Copied from `agentic_development_base`: the agent gate (`.zcode/`,
 `.claude/`, `.codex/`), the git hook `.githooks/commit-msg`, and CI.
 Conventional Commits, single `-m`; no `--no-verify`, no direct pushes
 to `main`. `just hooks` wires the hook up; `just harness-test`
-self-tests it. Upstream harness updates are re-copied wholesale. One
-deliberate adaptation for CLIs: the upstream `println!` rule (and its
-harness test) is not carried over — a CLI prints its output
-legitimately.
+self-tests it. The harness has one source, `harness/` in
+`agentic_development_base`: update this copy with
+`python3 harness/sync.py --target <this project>` from that repo's root;
+never edit `tools/harness/` or the hook configs here, the next sync
+overwrites them. Own rules go into `tools/harness/rules.local.json` (+ a
+test in `tests/test_local_rules.py`). The service template's `println!`
+rule is that template's own overlay, not part of the shared harness — a
+CLI prints its output legitimately.
 
 ## Conventions
 

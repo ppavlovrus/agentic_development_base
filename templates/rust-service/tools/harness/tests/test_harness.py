@@ -10,13 +10,22 @@ from pathlib import Path
 from unittest import mock
 
 HARNESS = Path(__file__).resolve().parents[1]
-PROJECT_ROOT = HARNESS.parent.parent
 sys.path.insert(0, str(HARNESS))
 
 import gate  # noqa: E402
 from commit_message import COMMIT_RULE, is_valid_subject  # noqa: E402
 from rules_check import parse_diff  # noqa: E402
-from rules_engine import added_lines, default_rules, load_rules, violations  # noqa: E402
+from rules_engine import (  # noqa: E402
+    PROJECT_ROOT,
+    SHIPPED,
+    _glob_matches,
+    added_lines,
+    default_rules,
+    load_rules,
+    merge_rules,
+    rule_applies,
+    violations,
+)
 from shell_guard import (  # noqa: E402
     EXPLICIT_DESTINATION_HINT,
     EXPLICIT_MESSAGE_HINT,
@@ -29,6 +38,14 @@ from shell_guard import (  # noqa: E402
 from write_guard import _COVERED_TOOLS, write_problems  # noqa: E402
 
 CWD = str(PROJECT_ROOT)
+# Host hook configs sit next to the harness in a project; the harness
+# repository keeps its copies under hosts/.
+HOSTS = PROJECT_ROOT if SHIPPED else HARNESS / "hosts"
+
+# Split so that no line of this file matches a secrets rule: the rules are
+# deliberately not excluded for test files.
+FAKE_AWS_KEY = "AKIA" "IOSFODNN7EXAMPLE"
+FAKE_PRIVATE_KEY = "-----BEGIN RSA " "PRIVATE KEY-----"
 
 
 def _make_repo(path: str, branch: str = "feature/x") -> None:
@@ -49,6 +66,24 @@ def run_gate(payload: dict) -> subprocess.CompletedProcess:
         capture_output=True,
         cwd=CWD,
     )
+
+
+def _project_files(root: Path) -> list[str]:
+    """Every file under the project, minus build output and git's own database."""
+    files: list[str] = []
+    for directory, subdirs, names in os.walk(root):
+        subdirs[:] = [name for name in subdirs if name not in {"target", ".git"}]
+        files.extend((Path(directory) / name).relative_to(root).as_posix() for name in names)
+    return files
+
+
+def _registry(workdir: str, base: list[dict], local: list[dict] | None = None) -> list[dict]:
+    """Write a base registry and an optional overlay, then load them the real way."""
+    source = Path(workdir) / "rules.json"
+    source.write_text(json.dumps({"rules": base}), encoding="utf-8")
+    if local is not None:
+        source.with_name("rules.local.json").write_text(json.dumps({"rules": local}), encoding="utf-8")
+    return load_rules(source)
 
 
 class CommitMessageTest(unittest.TestCase):
@@ -267,14 +302,8 @@ class WriteGuardTest(unittest.TestCase):
         problems = write_problems("Write", payload, CWD)  # Arrange + Act
         self.assertTrue(problems and problems[0].startswith("rust.no-dbg"))  # Assert
 
-    def test_rejects_println_in_library_code_only(self) -> None:
-        bad = {"file_path": "crates/domain/src/entities/task.rs", "old_string": "x", "new_string": 'println!("hi")'}
-        good = {"file_path": "crates/server/src/main.rs", "old_string": "x", "new_string": 'println!("hi")'}
-        self.assertTrue(write_problems("Edit", bad, CWD))
-        self.assertEqual(write_problems("Edit", good, CWD), [])
-
     def test_rejects_secrets_everywhere(self) -> None:
-        payload = {"file_path": "notes.txt", "content": "aws key AKIAIOSFODNN7EXAMPLE here"}
+        payload = {"file_path": "notes.txt", "content": f"aws key {FAKE_AWS_KEY} here"}
         problems = write_problems("Write", payload, CWD)
         self.assertTrue(problems and problems[0].startswith("secrets."))
 
@@ -299,7 +328,7 @@ class WriteGuardTest(unittest.TestCase):
         self.assertTrue(problems and problems[0].startswith("write.unsupported-payload"))
 
     def test_edits_with_foreign_keys_fail_closed(self) -> None:
-        payload = {"file_path": "notes.txt", "edits": [{"newText": "AKIAIOSFODNN7EXAMPLE"}]}
+        payload = {"file_path": "notes.txt", "edits": [{"newText": FAKE_AWS_KEY}]}
         problems = write_problems("MultiEdit", payload, CWD)  # Arrange + Act
         self.assertTrue(problems and problems[0].startswith("write.unsupported-payload"))  # Assert
 
@@ -352,16 +381,34 @@ class GateTest(unittest.TestCase):
 class RulesRegistryTest(unittest.TestCase):
     def test_registry_loads_and_every_rule_is_complete(self) -> None:
         rules = load_rules()  # Act
-        self.assertGreaterEqual(len(rules), 4)  # Assert
+        self.assertTrue(rules)  # Assert: an empty registry would pass the loop below
         for rule in rules:
             with self.subTest(rule=rule["id"]):
                 self.assertTrue(rule["applies"] and rule["fix"])
 
+    def test_every_applies_glob_matches_a_real_file(self) -> None:
+        """A glob written for another layout matches nothing, and its rule goes silently off."""
+        files = _project_files(PROJECT_ROOT)
+
+        rules = load_rules()
+        self.assertTrue(rules)
+        for rule in rules:
+            for pattern in rule["applies"]:
+                with self.subTest(rule=rule["id"], pattern=pattern):
+                    self.assertTrue(
+                        any(_glob_matches(path, pattern) for path in files),
+                        f"matches no file under {PROJECT_ROOT}",
+                    )
+
     def test_secret_findings_do_not_quote_the_secret(self) -> None:
-        rules = list(default_rules())
-        problems = violations(rules, "notes.txt", ["aws key AKIAIOSFODNN7EXAMPLE here"])
-        self.assertTrue(problems)
-        self.assertNotIn("AKIAIOSFODNN7EXAMPLE", problems[0])
+        for rule_id, secret in (
+            ("secrets.aws-access-key", FAKE_AWS_KEY),
+            ("secrets.private-key", FAKE_PRIVATE_KEY),
+        ):
+            with self.subTest(rule=rule_id):
+                problems = violations(list(default_rules()), "notes.txt", [f"value = {secret}"])
+                self.assertTrue(any(problem.startswith(f"{rule_id}:") for problem in problems))
+                self.assertNotIn(secret, " ".join(problems))
 
     def test_non_secret_findings_still_quote_the_line(self) -> None:
         problems = violations(list(default_rules()), "crates/app/src/lib.rs", ["    dbg!(42);"])
@@ -370,17 +417,108 @@ class RulesRegistryTest(unittest.TestCase):
         self.assertIn("added line 1", problems[0])
 
     def test_secret_rules_cover_migrations(self) -> None:
-        problems = violations(list(default_rules()), "migrations/0001_seed.sql", ["key AKIAIOSFODNN7EXAMPLE"])
+        problems = violations(list(default_rules()), "migrations/0001_seed.sql", [f"key {FAKE_AWS_KEY}"])
         self.assertTrue(any(problem.startswith("secrets.") for problem in problems))
 
-    def test_harness_test_fixtures_are_exempt_from_secrets(self) -> None:
-        rules = list(default_rules())
-        for path in (
-            "tools/harness/tests/test_harness.py",
-            "templates/rust-service/tools/harness/tests/test_harness.py",
-        ):
+
+GLOB_CASES = [
+    # `*` crosses `/`: one star spans directories.
+    ("crates/*/src/*.rs", "crates/app/src/lib.rs", True),
+    ("crates/*/src/*.rs", "crates/app/src/bin/tool.rs", True),
+    ("crates/*/src/*.rs", "crates/app/tests/api.rs", False),
+    # `**` is two stars, not a recursive wildcard: it still needs a `/` after itself.
+    ("crates/*/src/**/*.rs", "crates/app/src/lib.rs", False),
+    ("crates/*/src/**/*.rs", "crates/app/src/api/handlers.rs", True),
+    # A leading `**/` is optional: the same glob matches at the root and deep inside.
+    ("**/tests/**", "tests/api.rs", True),
+    ("**/tests/**", "crates/app/tests/api.rs", True),
+    ("**/*.rs", "src/lib.rs", True),
+]
+
+
+class GlobDialectTest(unittest.TestCase):
+    """The dialect is fnmatch, not gitignore; a wrong mental model turns a rule off."""
+
+    def test_documented_globs(self) -> None:
+        for pattern, path, expected in GLOB_CASES:
+            with self.subTest(pattern=pattern, path=path):
+                rule = {"applies": [pattern], "excludes": []}
+                self.assertEqual(rule_applies(rule, path), expected)
+
+    def test_excludes_win_over_applies(self) -> None:
+        rule = {"applies": ["crates/*/src/*.rs"], "excludes": ["crates/*/src/main.rs"]}
+        self.assertFalse(rule_applies(rule, "crates/server/src/main.rs"))
+        self.assertTrue(rule_applies(rule, "crates/server/src/routes.rs"))
+
+
+PRINTLN_RULE = {
+    "id": "rust.no-println-in-libs",
+    "applies": ["crates/*/src/*.rs"],
+    "excludes": ["crates/*/src/main.rs", "crates/*/src/bin/**", "**/tests/**"],
+    "pattern": r"\b(println|eprintln)!\(",
+    "rule": "println!/eprintln! do not belong in library code",
+    "fix": "use tracing",
+}
+
+
+class RuleOverlayTest(unittest.TestCase):
+    """rules.local.json is a project's own addition to the shared registry."""
+
+    def setUp(self) -> None:
+        workdir = tempfile.TemporaryDirectory()
+        self.addCleanup(workdir.cleanup)
+        self.workdir = workdir.name
+
+    def test_without_an_overlay_the_base_registry_loads_unchanged(self) -> None:
+        rules = _registry(self.workdir, [PRINTLN_RULE])  # Act
+
+        self.assertEqual([rule["id"] for rule in rules], ["rust.no-println-in-libs"])  # Assert
+
+    def test_overlay_rules_are_checked_after_the_base_ones(self) -> None:
+        base_rule = {**PRINTLN_RULE, "id": "rust.base-rule"}
+
+        rules = _registry(self.workdir, [base_rule], [PRINTLN_RULE])
+
+        self.assertEqual([rule["id"] for rule in rules], ["rust.base-rule", "rust.no-println-in-libs"])
+
+    def test_an_overlay_cannot_reuse_a_base_rule_id(self) -> None:
+        with self.assertRaisesRegex(ValueError, "duplicate rule id: rust.no-println-in-libs"):
+            merge_rules([PRINTLN_RULE], [PRINTLN_RULE])
+
+    def test_a_duplicate_id_inside_one_file_is_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, "duplicate rule id"):
+            _registry(self.workdir, [PRINTLN_RULE, PRINTLN_RULE])
+
+    def test_a_file_without_a_rules_list_is_rejected(self) -> None:
+        (Path(self.workdir) / "rules.json").write_text("{}", encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "rules.json: no rules list"):
+            load_rules(Path(self.workdir) / "rules.json")
+
+    def test_an_incomplete_overlay_rule_is_rejected(self) -> None:
+        incomplete = {key: value for key, value in PRINTLN_RULE.items() if key != "fix"}
+
+        with self.assertRaisesRegex(ValueError, "rules.local.json: rule rust.no-println-in-libs: missing fields"):
+            _registry(self.workdir, [PRINTLN_RULE | {"id": "rust.other-rule"}], [incomplete])
+
+    def test_a_workspace_glob_covers_every_library_file_and_spares_binaries(self) -> None:
+        rule = _registry(self.workdir, [PRINTLN_RULE])[0]
+        code = ['println!("hi")']
+
+        for path in ("crates/domain/src/entities/task.rs", "crates/server/src/lib.rs", "crates/infra/src/config.rs"):
             with self.subTest(path=path):
-                self.assertEqual(violations(rules, path, ["AKIAIOSFODNN7EXAMPLE"]), [])
+                problems = violations([rule], path, code)
+                self.assertEqual(len(problems), 1)
+                self.assertTrue(problems[0].startswith("rust.no-println-in-libs: "))
+        for path in ("crates/server/src/main.rs", "crates/server/src/bin/tool.rs", "crates/app/tests/api.rs"):
+            with self.subTest(path=path):
+                self.assertEqual(violations([rule], path, code), [])
+
+    def test_a_workspace_glob_leaves_a_single_crate_project_alone(self) -> None:
+        """The rule is the rust-service template's; it must not fire in a single-crate project."""
+        rule = _registry(self.workdir, [PRINTLN_RULE])[0]
+
+        self.assertEqual(violations([rule], "src/lib.rs", ['println!("hi")']), [])
 
 
 class RulesCheckParserTest(unittest.TestCase):
@@ -427,7 +565,7 @@ class ShippedConfigsTest(unittest.TestCase):
             ".codex/hooks.json": lambda data: data["hooks"]["PreToolUse"],
         }
         for relpath, extract in extractors.items():
-            data = json.loads((PROJECT_ROOT / relpath).read_text(encoding="utf-8"))
+            data = json.loads((HOSTS / relpath).read_text(encoding="utf-8"))
             for entry in extract(data):
                 for name in entry["matcher"].split("|"):
                     with self.subTest(config=relpath, name=name):

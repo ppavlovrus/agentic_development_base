@@ -6,7 +6,7 @@ The agent-development base for Rust: everything an AI agent needs to run
 Rust projects the way the Python stack works with skills and contracts —
 not a one-off scaffold, but a reusable harness.
 
-Three components:
+Components:
 
 - **`skills/rust-development/`** — the universal Rust skill (installed into
   your agent's skills directory, loaded on every Rust task): agent workflow,
@@ -23,6 +23,10 @@ Three components:
   crate: clap subcommands, blocking `reqwest` with politeness invariants,
   lossless wire models, atomic file store, offline mock-server tests) with
   the same enforcement harness. Copy it to start a console tool in minutes.
+- **`harness/`** — the single source of that enforcement harness. The
+  templates hold copies under `tools/harness/`; CI fails when a copy drifts
+  from the source or when the lint table drifts between the skill and the
+  templates.
 
 ## Install
 
@@ -92,12 +96,35 @@ Details, conventions and the rename checklist live in
 [`templates/rust-cli/AGENTS.md`](templates/rust-cli/AGENTS.md) — that
 contract applies inside every project created from the template.
 
+## Update the harness in an existing project
+
+The enforcement harness has one source, `harness/`; every project created
+from a template holds a copy under `tools/harness/` plus the host hook
+configs. To bring a project up to date (from this repo's root, Python 3.10+):
+
+```bash
+python3 harness/sync.py --check --target ~/my-service   # shows the plan, writes nothing
+python3 harness/sync.py --target ~/my-service           # applies it
+```
+
+Sync overwrites the shipped files and the host hook configs (`.githooks/`,
+`.zcode/`, `.claude/`, `.codex/`) and removes files it no longer ships. It
+never touches the project's own `tools/harness/rules.local.json` and
+`tools/harness/tests/test_local_rules.py`. Run the project's
+`just harness-test` afterwards.
+
+A project adds its own rules in `tools/harness/rules.local.json` — the same
+schema as `rules.json`, rule ids unique across both files — with a test next
+to it.
+
 ## Repo map
 
 ```
 skills/rust-development/   universal Rust skill (SKILL.md + reference.md)
 install.sh                 installs the skill + third-party companions into an
                            agent's skills directory (idempotent)
+harness/                   enforcement harness: the single source (engine, tests,
+                           host hook configs) + sync.py and check_lints.py
 templates/rust-service/    service template (see its own AGENTS.md)
 templates/rust-cli/        CLI template (see its own AGENTS.md)
 .github/workflows/ci.yml   CI for this repo's copies of the templates

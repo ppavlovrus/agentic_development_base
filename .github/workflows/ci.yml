@@ -19,22 +19,38 @@ defaults:
 jobs:
   harness:
     runs-on: ubuntu-latest
+    # The harness source lives at the repo root; the template copy under
+    # test is the one step that opts out with its own working directory.
+    defaults:
+      run:
+        working-directory: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v7
         with:
           # Range checks need full history to diff against origin/main.
           fetch-depth: 0
 
-      - name: Harness unit tests
+      - name: Harness source tests
+        run: python3 -m unittest discover -s harness/tests
+
+      - name: Template copies match the harness source
+        run: python3 harness/sync.py --check
+
+      - name: Lint tables match the skill
+        run: python3 harness/check_lints.py
+
+      # The rust-service copy carries its own rules.local.json and its test.
+      - name: Service harness tests (template copy)
+        working-directory: templates/rust-service
         run: python3 -m unittest discover -s tools/harness/tests
 
       - name: Commit format (pull requests)
         if: github.event_name == 'pull_request'
-        run: python3 tools/harness/commit_message.py --range "origin/${{ github.base_ref }}...HEAD"
+        run: python3 harness/commit_message.py --range "origin/${{ github.base_ref }}...HEAD"
 
       - name: Content rules on new lines (pull requests)
         if: github.event_name == 'pull_request'
-        run: python3 tools/harness/rules_check.py --base "origin/${{ github.base_ref }}"
+        run: python3 harness/rules_check.py --base "origin/${{ github.base_ref }}"
 
   check:
     runs-on: ubuntu-latest

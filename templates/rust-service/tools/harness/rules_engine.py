@@ -1,7 +1,9 @@
 """Rule registry and matching for the enforcement harness.
 
-Rules live in ``rules.json`` next to this file. Only lines that an action
-*adds* are checked, so pre-existing violations never block new work.
+Rules live in ``rules.json`` next to this file, plus an optional
+``rules.local.json``: the project's own overlay, which is never shipped or
+synced. Only lines that an action *adds* are checked, so pre-existing
+violations never block new work.
 """
 
 import difflib
@@ -12,24 +14,32 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 HARNESS_DIR = Path(__file__).resolve().parent
-PROJECT_ROOT = HARNESS_DIR.parent.parent
+# The same files ship in two layouts: `<project>/tools/harness/` (the
+# templates and the projects created from them) and `<repo>/harness/` (the
+# harness repository, where the tests and the root CI run the engine in place).
+SHIPPED = HARNESS_DIR.parent.name == "tools"
+PROJECT_ROOT = HARNESS_DIR.parent.parent if SHIPPED else HARNESS_DIR.parent
 
+LOCAL_RULES = "rules.local.json"
 _REQUIRED_FIELDS = {"id", "applies", "pattern", "rule", "fix"}
 
 
-def load_rules(path: Path | None = None) -> list[dict]:
-    """Load and validate the rule registry.
+def read_rules(source: Path) -> list[dict]:
+    """Read, validate and compile one registry file.
 
     Raises:
-        ValueError: when a rule misses one of the required fields.
+        ValueError: when the file has no rules list or a rule misses one of
+            the required fields.
     """
-    source = path or HARNESS_DIR / "rules.json"
     data = json.loads(source.read_text(encoding="utf-8"))
+    entries = data.get("rules")
+    if not isinstance(entries, list):
+        raise ValueError(f"{source.name}: no rules list")
     rules: list[dict] = []
-    for entry in data["rules"]:
+    for entry in entries:
         missing = _REQUIRED_FIELDS - entry.keys()
         if missing:
-            raise ValueError(f"rule {entry.get('id', '?')}: missing fields {sorted(missing)}")
+            raise ValueError(f"{source.name}: rule {entry.get('id', '?')}: missing fields {sorted(missing)}")
         rule = {**entry, "regex": re.compile(entry["pattern"])}
         rule.setdefault("excludes", [])
         rule.setdefault("excerpt", True)
@@ -41,6 +51,34 @@ def load_rules(path: Path | None = None) -> list[dict]:
             if pattern not in rule["excludes"]:
                 rule["excludes"].append(pattern)
     return rules
+
+
+def merge_rules(base: list[dict], overlay: list[dict]) -> list[dict]:
+    """Concatenate two registries: the overlay's rules are checked after the base's.
+
+    Raises:
+        ValueError: when a rule id occurs more than once (a project must not
+            silently override a shared rule).
+    """
+    merged = [*base, *overlay]
+    seen: set[str] = set()
+    for rule in merged:
+        if rule["id"] in seen:
+            raise ValueError(f"duplicate rule id: {rule['id']}")
+        seen.add(rule["id"])
+    return merged
+
+
+def load_rules(path: Path | None = None) -> list[dict]:
+    """Load the registry: ``rules.json`` plus ``rules.local.json`` when one sits beside it.
+
+    Raises:
+        ValueError: when a rule misses a required field or an id is duplicated.
+    """
+    source = path or HARNESS_DIR / "rules.json"
+    local = source.with_name(LOCAL_RULES)
+    overlay = read_rules(local) if local.is_file() else []
+    return merge_rules(read_rules(source), overlay)
 
 
 @functools.lru_cache(maxsize=1)

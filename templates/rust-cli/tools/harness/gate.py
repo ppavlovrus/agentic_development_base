@@ -6,8 +6,8 @@ to stderr. Any internal failure blocks too (fail closed): a broken harness
 must never become an open door.
 
 Extra modes so every entry point shares one interpreter-probing wrapper
-(``tools/harness/gate``): ``--commit-msg <file>`` validates a commit message
-(git hook), ``--selftest`` runs the harness unit tests.
+(``gate`` next to this file): ``--commit-msg <file>`` validates a commit
+message (git hook), ``--selftest`` runs the harness unit tests.
 """
 
 import json

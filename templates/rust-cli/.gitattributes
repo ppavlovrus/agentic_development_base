@@ -1,2 +1,5 @@
 .githooks/** text eol=lf
+.zcode/config.json text eol=lf
+.claude/settings.json text eol=lf
+.codex/hooks.json text eol=lf
 tools/harness/** text eol=lf
