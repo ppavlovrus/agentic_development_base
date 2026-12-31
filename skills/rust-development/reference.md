@@ -216,7 +216,8 @@ the hub's config then holds a path, not the secret.
   `connection closed: initialize response`. Build it in plain `main()`
   before `Runtime::new()` (no `#[tokio::main]`) or inside
   `spawn_blocking` in tests. *Calling* the client from the blocking pool is
-  fine anywhere; dropping it is fine anywhere.
+  fine anywhere; so is dropping it — it joins the worker thread, a short
+  block, so let the long-lived owner do it rather than an async worker.
 - Blocking file I/O goes through `spawn_blocking` the same way. A panic
   inside a blocking task comes back as a `JoinError` on that call — map it
   to a tool error. The mutex it held is poisoned; `PoisonError::into_inner`
@@ -243,8 +244,10 @@ the hub's config then holds a path, not the secret.
 - `Parameters<T>` deserializes the arguments but does **not** validate them
   against the schema: check ranges and names in the handler and return an
   `Invalid` error before the first request. Arguments rmcp cannot
-  deserialize (a wrong type) never reach the tool — rmcp answers
-  `invalid_params` itself.
+  deserialize (a wrong type) never reach the tool: rmcp answers them
+  itself — a tool error (`isError: true`) reading `failed to deserialize
+  parameters: …`, not a protocol error — so a client test asserts on the
+  result, not on `Err`.
 - A batch tool (many ids per call) classifies failures: an item's own 4xx
   is one row of the result; anything about the service as a whole — 5xx,
   429 after retries, network, credentials — aborts the call, or twenty ids
