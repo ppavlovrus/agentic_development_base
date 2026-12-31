@@ -12,7 +12,7 @@ Three components:
   your agent's skills directory, loaded on every Rust task): agent workflow,
   crate/API verification, async, ownership, traits, error handling, testing,
   style gates — plus a deep `reference.md` (tokio, sqlx, lapin, redis,
-  tracing, CLI patterns).
+  tracing, CLI and MCP server patterns).
 - **`templates/rust-service/`** — a working, fully tested service template
   (axum + PostgreSQL/sqlx + Redis + RabbitMQ, 5-crate clean-architecture
   workspace, compile-time checked SQL, testcontainers integration tests,

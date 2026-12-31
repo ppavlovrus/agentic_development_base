@@ -1,6 +1,6 @@
 # Rust Development Reference
 
-Deep-dive companion to [SKILL.md](SKILL.md). Anchors: workspace · cli ·
+Deep-dive companion to [SKILL.md](SKILL.md). Anchors: workspace · cli · mcp ·
 ownership · traits · tokio · sqlx · lapin · redis · tracing · testing ·
 tooling · debugging.
 
@@ -129,6 +129,175 @@ crate: `OffsetDateTime::parse`/`format` need the `parsing` and
 
 ---
 
+## MCP servers {#mcp}
+
+Built from live practice (heat-mcp, 2026-12) on the official SDK
+[`rmcp`](https://docs.rs/rmcp) 3.17 (Apache-2.0, MSRV 1.88). Every API fact
+below was read from the 3.17.1 registry source — re-verify against the
+pinned version before relying on it, the crate moves fast.
+
+### Shape
+
+- One more thin front-end over the core crate, a workspace member next to
+  the CLI: `src/lib.rs` re-exports `server` (the tools), `dto` (argument
+  and output types) and `error`; `src/main.rs` is only the composition root
+  (logging, config, one client, `serve(stdio())`), so integration tests
+  reach the real code.
+- Dependencies: `rmcp = { version = "3", default-features = false,
+  features = ["server", "macros", "transport-io"] }` plus a direct
+  `schemars = "1"` for the DTOs; dev-dependencies `client` and
+  `transport-child-process` to test with the real client.
+- A tool is a documented async method:
+
+  ```rust
+  #[tool_router]
+  impl Server {
+      /// Tournaments of one city. Three to five requests, about two
+      /// seconds; public data, no credentials.
+      #[tool(annotations(read_only_hint = true, idempotent_hint = true))]
+      async fn list_events(
+          &self,
+          Parameters(args): Parameters<ListEventsArgs>,
+      ) -> Result<Json<ListEventsOutput>, ToolError> {
+          self.list(args).await.map(Json)
+      }
+  }
+
+  #[tool_handler(instructions = "…")]
+  impl ServerHandler for Server {}
+  ```
+
+  Name = the function name; description = the whole doc comment (so no
+  `# Errors` section in there) — write it for the calling agent: what comes
+  back, what it costs (requests, seconds), what it needs. `Json<T>`
+  (`T: Serialize + JsonSchema + 'static`) becomes `structuredContent` with a
+  text copy and `outputSchema`; keep `T` a struct — a non-object root
+  (`Vec`, `Option`, an enum) loses `structuredContent` for older peers.
+  Return **projections** (ids, names, the few fields that answer a
+  question), not the lossless wire models the core stores.
+
+### stdout is the protocol
+
+A stdio server writes JSON-RPC on stdout: one stray `println!`, `dbg!` or
+panic message corrupts the stream. `tracing` to stderr
+(`.with_writer(std::io::stderr)`), `print_stdout` stays on, startup
+failures are `tracing::error!` + `ExitCode::from(1)`. The hub launches the
+server with its own working directory: every path from the configuration
+must be absolute (refuse with a message naming the variable otherwise).
+Secrets come from the environment or from a file the environment names —
+the hub's config then holds a path, not the secret.
+
+### A blocking core behind an async server
+
+- Do not rewrite a sequential, throttled API client in async — bridge it:
+
+  ```rust
+  async fn heat<T, F>(&self, call: F) -> Result<T, ToolError>
+  where
+      T: Send + 'static,
+      F: FnOnce(&mut HeatClient) -> Result<T, ApiError> + Send + 'static,
+  {
+      let heat = Arc::clone(&self.heat);
+      tokio::task::spawn_blocking(move || with_client(&heat, call))
+          .await
+          .map_err(ToolError::from)?
+          .map_err(ToolError::from)
+  }
+  ```
+
+  `with_client` locks a `std::sync::Mutex<HeatClient>`, runs the call and
+  drops the lock **on the blocking thread** — never across an `.await`.
+  rmcp runs each request as its own task, so parallel tool calls queue
+  behind the lock and "one request at a time" survives.
+- **`reqwest::blocking::Client` must not be *constructed* inside an async
+  runtime** (reqwest 0.13): `Client::new` waits for its worker thread and
+  panics with `Cannot drop a runtime in a context where blocking is not
+  allowed`; the process dies before `initialize` and the client only sees
+  `connection closed: initialize response`. Build it in plain `main()`
+  before `Runtime::new()` (no `#[tokio::main]`) or inside
+  `spawn_blocking` in tests. *Calling* the client from the blocking pool is
+  fine anywhere; so is dropping it — it joins the worker thread, a short
+  block, so let the long-lived owner do it rather than an async worker.
+- Blocking file I/O goes through `spawn_blocking` the same way. A panic
+  inside a blocking task comes back as a `JoinError` on that call — map it
+  to a tool error. The mutex it held is poisoned; `PoisonError::into_inner`
+  recovers it when the guarded state is still consistent (tokens and a
+  timestamp: yes; a half-written buffer: no).
+- A cancelled call (the hub drops the request) does not stop a blocking
+  task: it runs to completion. Keep what a tool writes atomic and
+  idempotent, and bound one call (at most N ids) so "to completion" stays
+  short.
+
+### Errors and annotations
+
+- A failed tool is a *result*, not a transport failure: `Err(ToolError)`
+  with `impl IntoCallToolResult for ToolError` (`fn
+  into_call_tool_result(self) -> Result<CallToolResponse, ErrorData>`;
+  `Ok(CallToolResult::error(vec![ContentBlock::text(message)]).into())`).
+  The agent gets `isError: true` and the server lives on. No `unwrap` in a
+  handler: `ToolError` covers the API, the disk, the arguments and
+  `JoinError`.
+- `message()` is written for the agent: what went wrong and what to do
+  next — which variables to set, that the public tool still works, "wait"
+  on a 429. Log the full error once at the tool boundary (`warn!`); never
+  return response bodies that may echo credentials.
+- `Parameters<T>` deserializes the arguments but does **not** validate them
+  against the schema: check ranges and names in the handler and return an
+  `Invalid` error before the first request. Arguments rmcp cannot
+  deserialize (a wrong type) never reach the tool: rmcp answers them
+  itself — a tool error (`isError: true`) reading `failed to deserialize
+  parameters: …`, not a protocol error — so a client test asserts on the
+  result, not on `Err`.
+- A batch tool (many ids per call) classifies failures: an item's own 4xx
+  is one row of the result; anything about the service as a whole — 5xx,
+  429 after retries, network, credentials — aborts the call, or twenty ids
+  become twenty logins against a sick service. Keep the classifier in step
+  with the core's retry policy: what the core retries is systemic, and 429
+  belongs to that set.
+- Annotations follow the spec's defaults (`read_only_hint` false,
+  `destructive_hint` true when not read-only, `idempotent_hint` false,
+  `open_world_hint` true): a read-only tool says `read_only_hint = true,
+  idempotent_hint = true`; a tool that writes local files says
+  `read_only_hint = false, destructive_hint = false, idempotent_hint =
+  true`. "Read-only on the remote API" does not make a tool read-only when
+  it writes to disk.
+
+### Testing
+
+- In-memory transport, real server: `tokio::io::duplex(64 * 1024)` (tokio
+  feature `io-util`), `handler.serve(server_end)` on a task and `()` as
+  the client handler (`().serve(client_end)` via `ServiceExt`).
+  `RunningService<RoleClient, _>` gives `call_tool(&self, ..)` (parallel
+  calls with `join!`), `list_tools(None)`, `result.is_error`,
+  `result.into_typed::<T>()` for `structuredContent`; `cancel(self)` ends
+  the session.
+- End to end: the real binary (`env!("CARGO_BIN_EXE_name")`) under the real
+  client — `TokioChildProcess::new(command)` takes an owned
+  `tokio::process::Command`, so `env()`/`env_remove()` before it moves in.
+  This is the only test that catches a startup panic or a polluted stdout;
+  strip the developer's real environment keys so a test never reaches the
+  live service.
+- Against a mock API assert request counts, not only shapes: they prove
+  the lazy login, the skip of existing files, the abort after retries. A
+  real throttle and backoff make the suite slow by design; a timing floor
+  proves serialization (leave scheduling slack — a racing run finishes far
+  sooner). `tokio::time::timeout` needs the `time` feature.
+
+### rmcp 3.17 gotchas
+
+- `CallToolResponse` is `rmcp::model::CallToolResponse`; the re-export in
+  `handler::server::tool` is private.
+- `#[tool_handler]` generates `async fn list_tools` with no `.await`
+  inside → `clippy::unused_async_trait_impl` under `-D warnings`. An
+  `#[expect(clippy::unused_async_trait_impl, reason = "generated by rmcp's
+  tool_handler macro")]` placed *before* `#[tool_handler]` works: the macro
+  re-emits the impl's attributes. A method you declare yourself is not
+  generated.
+- `CallToolRequestParams::new` takes `impl Into<Cow<'static, str>>`: pass
+  `name.to_owned()`, not a borrowed `&str`.
+
+---
+
 ## Ownership {#ownership}
 
 ### Lifetime decision tree
@@ -221,6 +390,9 @@ channel *is* the synchronization.
   (`spawn(...)).await` gives `Result<Result<T, E>, JoinError>`)
 - `spawn_blocking` for CPU-bound/blocking FFI; keep the pool small, pass
   owned data in/out
+- A `reqwest::blocking::Client` must not be **constructed** on a runtime
+  thread (it panics): build it before the runtime starts or inside
+  `spawn_blocking` — see [MCP servers](#mcp)
 - `FuturesUnordered` / `JoinSet` for bounded fan-out with early exits
 
 ### Cancellation and time

@@ -73,6 +73,7 @@ first await, `lapin` picks its executor by feature. Prefer
 - **Several binaries + shared core** — cargo workspace with thin `[workspace.dependencies]` (path deps for internal crates, shared versions for external).
 - **A service with HTTP + PostgreSQL/Redis/RabbitMQ** — don't scaffold by hand: copy `templates/rust-service` from the [agentic_development_base](https://github.com/ppavlovrus/agentic_development_base) repo (verified 5-crate template, compile-time checked SQL, testcontainers tests) and follow its own AGENTS.md.
 - **A CLI tool / console app** — copy `templates/rust-cli` from the same repo (single-crate, blocking HTTP client with politeness invariants, offline mock-server tests) and follow its own AGENTS.md.
+- **An MCP server** (tools for an agent hub over stdio) — rmcp as a thin front-end over a lib crate; read [reference.md](reference.md#mcp) before writing one: stdout is the protocol, and a blocking core is bridged, not rewritten.
 
 Pin the toolchain (`rust-toolchain.toml`), use edition 2024, commit
 `Cargo.lock` for applications.
@@ -483,6 +484,7 @@ greet(&user.name);
 
 For deeper material, see [reference.md](reference.md):
 - [Workspace organization and feature pitfalls](reference.md#workspace)
+- [MCP servers: rmcp over stdio, a blocking core behind an async server, tests through the real client](reference.md#mcp)
 - [Ownership deep dive: lifetimes, Rc/Arc/Box/Cow](reference.md#ownership)
 - [tokio internals: channels, mutexes, cancellation](reference.md#tokio)
 - [sqlx: pools, transactions, offline cache, migrations](reference.md#sqlx)
