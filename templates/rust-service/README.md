@@ -21,7 +21,7 @@ the rules a compiler cannot check.
 - Docker (with the daemon running)
 - [`just`](https://github.com/casey/just) — `cargo install just` or `brew install just`
 - [`sqlx-cli`](https://github.com/launchbadge/sqlx) — `cargo install sqlx-cli --no-default-features --features postgres,rustls`
-- Python 3.10+ anywhere in PATH (for the enforcement harness; the `tools/harness/gate` wrapper probes `python3.13`…`python3`)
+- Python 3.10+ anywhere in PATH (for the enforcement harness; the `tools/harness/gate` wrapper picks the first suitable interpreter itself)
 
 ## Quickstart
 
