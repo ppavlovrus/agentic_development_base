@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
@@ -67,6 +69,26 @@ def run_gate(payload: dict) -> subprocess.CompletedProcess:
         capture_output=True,
         cwd=CWD,
     )
+
+
+@contextmanager
+def _project_copy() -> Iterator[tuple[Path, Path]]:
+    """A temporary project with a copy of the harness at tools/harness: yields (root, harness).
+
+    Shipped that way, the harness sees itself as a project's copy and answers
+    for the temporary project, not for this repository.
+    """
+    with tempfile.TemporaryDirectory() as root:
+        harness = Path(root) / "tools" / "harness"
+        shutil.copytree(HARNESS, harness, ignore=shutil.ignore_patterns("__pycache__"))
+        yield Path(root), harness
+
+
+def _passing_write(root: Path) -> dict:
+    """A Write payload the harness allows, addressed to the project at ``root``."""
+    return {"hook_event_name": "PreToolUse", "tool_name": "Write",
+            "tool_input": {"file_path": "crates/app/src/lib.rs", "content": "pub fn ok() {}\n"},
+            "cwd": str(root)}
 
 
 def _project_files(root: Path) -> list[str]:
@@ -381,14 +403,8 @@ class GateTest(unittest.TestCase):
     def test_wrapper_denies_when_the_gate_cannot_start(self) -> None:
         # The hosts block only on exit code 2, so a gate that crashes while
         # starting (here: a broken import) must still deny, not pass through.
-        with tempfile.TemporaryDirectory() as root:
-            # A project-shaped copy: the harness sees itself as shipped and
-            # answers for the temporary project, not for this repository.
-            harness = Path(root) / "tools" / "harness"
-            shutil.copytree(HARNESS, harness, ignore=shutil.ignore_patterns("__pycache__"))
-            payload = {"hook_event_name": "PreToolUse", "tool_name": "Write",
-                       "tool_input": {"file_path": "crates/app/src/lib.rs", "content": "pub fn ok() {}\n"},
-                       "cwd": root}
+        with _project_copy() as (root, harness):
+            payload = _passing_write(root)
 
             def run() -> subprocess.CompletedProcess:
                 """Run the wrapper the way a hook host does: no arguments, payload on stdin."""
@@ -403,6 +419,30 @@ class GateTest(unittest.TestCase):
             self.assertEqual(broken.returncode, 2, broken.stderr)  # Assert
             self.assertIn("boom", broken.stderr.decode("utf-8"))
             self.assertIn("denied", broken.stderr.decode("utf-8"))
+
+    def test_gate_denies_when_a_guard_cannot_load(self) -> None:
+        # Codex on Windows runs gate.py directly (commandWindows), with no
+        # wrapper to turn a crash into exit code 2: the gate must deny itself.
+        with _project_copy() as (root, harness):
+            payload = _passing_write(root)
+
+            def run() -> subprocess.CompletedProcess:
+                """Run gate.py the way commandWindows does: no arguments, payload on stdin."""
+                return subprocess.run(
+                    [sys.executable, str(harness / "gate.py")],
+                    input=json.dumps(payload).encode("utf-8"),
+                    capture_output=True,
+                    cwd=root,
+                )
+
+            healthy = run()
+            self.assertEqual(healthy.returncode, 0, healthy.stderr)  # Arrange: the write is allowed
+
+            (harness / "write_guard.py").write_text('raise ImportError("boom")\n', encoding="utf-8")
+            broken = run()  # Act
+            self.assertEqual(broken.returncode, 2, broken.stderr)  # Assert
+            self.assertIn("could not evaluate", broken.stderr.decode("utf-8"))
+            self.assertIn("boom", broken.stderr.decode("utf-8"))
 
 
 class RulesRegistryTest(unittest.TestCase):
