@@ -34,6 +34,7 @@ class PrintlnRuleTest(unittest.TestCase):
 
     def test_covers_every_library_file_of_every_crate(self) -> None:
         """Checked against the real sources, so no crate or file escapes the rule."""
+        # pathlib's `**` is recursive (unlike the rule masks): src/ itself and every depth below.
         sources = sorted(PROJECT_ROOT.glob("crates/*/src/**/*.rs"))
         sources += sorted(PROJECT_ROOT.glob("crates/*/tests/**/*.rs"))
         libraries = [path for path in sources if not _may_print(path)]

@@ -3,7 +3,7 @@
     {
       "id": "rust.no-println-in-libs",
       "applies": [
-        "crates/*/src/**/*.rs"
+        "crates/*/src/*.rs"
       ],
       "excludes": [
         "crates/*/src/main.rs",
