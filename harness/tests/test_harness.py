@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -376,6 +377,32 @@ class GateTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2)
         self.assertIn("could not evaluate", result.stderr.decode("utf-8"))
+
+    def test_wrapper_denies_when_the_gate_cannot_start(self) -> None:
+        # The hosts block only on exit code 2, so a gate that crashes while
+        # starting (here: a broken import) must still deny, not pass through.
+        with tempfile.TemporaryDirectory() as root:
+            # A project-shaped copy: the harness sees itself as shipped and
+            # answers for the temporary project, not for this repository.
+            harness = Path(root) / "tools" / "harness"
+            shutil.copytree(HARNESS, harness, ignore=shutil.ignore_patterns("__pycache__"))
+            payload = {"hook_event_name": "PreToolUse", "tool_name": "Write",
+                       "tool_input": {"file_path": "crates/app/src/lib.rs", "content": "pub fn ok() {}\n"},
+                       "cwd": root}
+
+            def run() -> subprocess.CompletedProcess:
+                """Run the wrapper the way a hook host does: no arguments, payload on stdin."""
+                return subprocess.run([str(harness / "gate")], input=json.dumps(payload).encode("utf-8"),
+                                      capture_output=True, cwd=root)
+
+            healthy = run()
+            self.assertEqual(healthy.returncode, 0, healthy.stderr)  # Arrange: the write is allowed
+
+            (harness / "shell_guard.py").write_text('raise ImportError("boom")\n', encoding="utf-8")
+            broken = run()  # Act
+            self.assertEqual(broken.returncode, 2, broken.stderr)  # Assert
+            self.assertIn("boom", broken.stderr.decode("utf-8"))
+            self.assertIn("denied", broken.stderr.decode("utf-8"))
 
 
 class RulesRegistryTest(unittest.TestCase):
