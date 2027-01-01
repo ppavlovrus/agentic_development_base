@@ -15,9 +15,6 @@ import sys
 import unittest
 from pathlib import Path
 
-from shell_guard import shell_problems
-from write_guard import write_problems
-
 HARNESS_DIR = Path(__file__).resolve().parent
 
 SHELL_TOOLS = {"Bash", "PowerShell", "exec_command", "shell", "local_shell"}
@@ -43,6 +40,13 @@ def _command_text(tool_input: object) -> str:
 
 def find_problems(payload: dict) -> list[str]:
     """Violations for one PreToolUse payload; empty list means the action is allowed."""
+    # The guards load here, not at module level: a broken one must fail inside
+    # main's fail-closed boundary. gate.py also runs without the wrapper
+    # (Codex on Windows), and there a crash on import would exit 1 while the
+    # host blocks only on 2.
+    from shell_guard import shell_problems
+    from write_guard import write_problems
+
     if payload.get("hook_event_name", "PreToolUse") != "PreToolUse":
         return []
     tool = str(payload.get("tool_name", ""))

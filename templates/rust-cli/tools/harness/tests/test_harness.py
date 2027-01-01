@@ -401,8 +401,8 @@ class GateTest(unittest.TestCase):
         self.assertIn("could not evaluate", result.stderr.decode("utf-8"))
 
     def test_wrapper_denies_when_the_gate_cannot_start(self) -> None:
-        # The hosts block only on exit code 2, so a gate that crashes while
-        # starting (here: a broken import) must still deny, not pass through.
+        # The hosts block only on exit code 2, so a gate that crashes before it
+        # can answer (here: gate.py itself does not even parse) must still deny.
         with _project_copy() as (root, harness):
             payload = _passing_write(root)
 
@@ -414,10 +414,10 @@ class GateTest(unittest.TestCase):
             healthy = run()
             self.assertEqual(healthy.returncode, 0, healthy.stderr)  # Arrange: the write is allowed
 
-            (harness / "shell_guard.py").write_text('raise ImportError("boom")\n', encoding="utf-8")
+            (harness / "gate.py").write_text("this is not python\n", encoding="utf-8")
             broken = run()  # Act
             self.assertEqual(broken.returncode, 2, broken.stderr)  # Assert
-            self.assertIn("boom", broken.stderr.decode("utf-8"))
+            self.assertIn("could not answer (exit status 1)", broken.stderr.decode("utf-8"))
             self.assertIn("denied", broken.stderr.decode("utf-8"))
 
     def test_gate_denies_when_a_guard_cannot_load(self) -> None:
